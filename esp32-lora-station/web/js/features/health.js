@@ -3,7 +3,8 @@
 // ahead, a low pack, and the boat's own diagnostics frame (STM32F4/App/diag_frame.h): what the Pi is
 // doing and why, why the F407 does or does not drive, the Pi's detector frames a second, the pack, the
 // I2C/IMU recoveries.
-import { state, attitudeAgeSec, ATTITUDE_STALE_SEC, LORA_GOOD_M, LORA_WEAK_M, DIAG_STALE_SEC, diagMission, isGoingHome } from '../state.js';
+import { state, attitudeAgeSec, ATTITUDE_STALE_SEC, LORA_GOOD_M, LORA_WEAK_M, DIAG_STALE_SEC, diagMission, isGoingHome,
+  isStationary } from '../state.js';
 import { fmtDist, fmtAgo, fmtDuration } from '../util/format.js';
 import { distM } from '../util/geo.js';
 
@@ -27,6 +28,7 @@ export const MISSIONS = {
 const REASONS = {
   waypoint: ['Đi tới điểm lộ trình', 'ok'],
   bow_no_gps: ['Không có GPS: chạy theo hướng mũi', 'warn'],
+  assumed_gps: ['GPS giả định: lái theo waypoint', 'warn'],
   approach_human: ['Tiến tới người cần cứu', 'ok'],
   face_human: ['Quay mũi về phía người cần cứu', 'ok'],
   leaving_obstacle: ['Thoát khỏi vật cản', 'warn'],
@@ -71,7 +73,10 @@ function renderBody(id, b) {
   const has = b.hasAttitude === true;
   $('d-health').hidden = false;
   const stale = has && attitudeAgeSec(b) > ATTITUDE_STALE_SEC ? ' (số cũ)' : '';
-  if (!has) {
+  if (isStationary(b)) {
+    put('h-imu', 'Không lắp (phao đứng yên)', 'idle');
+    for (const k of ['h-roll', 'h-pitch', 'h-head']) put(k, '-');
+  } else if (!has) {
     put('h-imu', 'Chưa có dữ liệu');
     for (const k of ['h-roll', 'h-pitch', 'h-head']) put(k, '-');
   } else {
@@ -124,6 +129,7 @@ export function aiState(d) {
   if (!d) return ['Chưa có dữ liệu', 'idle'];
   if (Number.isFinite(d.fps)) return ['Đang nhận diện', d.fps < FPS_LOW ? 'warn' : 'ok'];
   if (d.reason === 'pi_silent') return ['Pi im lặng', 'bad'];
+  if (d.reason === 'stationary') return ['Tắt', 'idle'];   // PHAO 2: its Pi sends no mission letter
   return [d.mission === 'I' ? 'Tắt (chưa có lộ trình)' : 'Pi chưa báo', 'idle'];
 }
 
@@ -145,6 +151,16 @@ function renderDiag(id) {
   put('g-fps', Number.isFinite(d.fps) ? `${d.fps.toFixed(1)} khung/giây` : aiText, aiTone);
   put('g-pack', Number.isFinite(d.volts) ? `${d.volts.toFixed(2)} V` : 'Chưa đọc được INA226', 'idle');
   put('g-recov', `Bus I2C ${d.i2c} lần, IMU ${d.imu} lần`, d.i2c || d.imu ? 'warn' : 'ok');
+  const b = state.buoys.get(id);
+  if (b && isStationary(b)) {
+    // No F407 on board: no mission letter, motors, pack meter nor I2C buses to report
+    const searching = b.headingMode === 'A';
+    put('g-mission', searching ? 'Đang tìm người theo lộ trình được giao' : 'Chờ lộ trình', searching ? 'ok' : 'idle');
+    put('g-drive', 'Không có động cơ (phao đứng yên)', 'idle');
+    if (!Number.isFinite(d.fps)) put('g-fps', 'Tắt', 'idle');
+    put('g-pack', 'Không lắp', 'idle');
+    put('g-recov', 'Không có', 'idle');
+  }
 }
 
 // ahead: { k, n, remaining, loop } from app.js (the route the boat runs, with the waypoint it goes to), or null

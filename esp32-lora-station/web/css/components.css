@@ -186,7 +186,8 @@ body[data-role="guest"] #role-name{ color:var(--warn); }
 .buoy:active{ background:var(--panel-3); }
 .buoy[aria-current="true"]{ background:var(--panel-2); border-color:var(--line-2); box-shadow:inset 3px 0 0 var(--accent); }
 .b-main{ display:flex; align-items:center; gap:10px; min-width:0; }
-.b-main b{ font-size:15px; white-space:nowrap; }
+.b-main b{ font-size:15px; white-space:nowrap; display:flex; align-items:center; gap:6px; }
+.b-main b::before{ content:""; width:10px; height:10px; border-radius:50%; background:var(--boat, var(--accent)); flex:none; }
 .b-main .tag{ overflow:hidden; text-overflow:ellipsis; }
 .b-batt{ display:inline-flex; align-items:center; justify-content:flex-end; gap:4px; color:var(--muted); font-size:13px; font-weight:600; }
 .b-batt .ph{ font-size:17px; }
@@ -365,6 +366,9 @@ body[data-mode="mission"] #empty{ display:none; }
 .station-pin .ph-fill{ font-size:17px; }
 .leaflet-tooltip.tip{ background:var(--panel); color:var(--text); border:1px solid var(--line-2); border-radius:var(--r); font-size:12.5px; font-weight:700; box-shadow:0 2px 8px rgba(0,0,0,.5); padding:4px 8px; }
 .leaflet-tooltip.tip::before{ display:none; }
+.leaflet-tooltip.route-tip{ border:2px solid var(--boat); padding:1px 6px; font-size:11.5px; }
+.route-wp{ display:grid; place-items:center; width:18px; height:18px; border-radius:5px;   /* square: the area's corners are round */ background:var(--boat); color:#020617;
+  border:1.5px solid #fff; font-size:10.5px; font-weight:800; line-height:1; box-shadow:0 1px 3px rgba(0,0,0,.45); }
 .leaflet-tooltip.station-tip{ display:flex; flex-direction:column; align-items:center; background:var(--station); color:#fff; border-color:#fff; line-height:1.25; }
 .station-tip small{ font-weight:500; font-size:11px; opacity:.92; }
 .alert-pin{ width:28px; height:28px; display:flex; align-items:center; justify-content:center; background:var(--bad-strong); border:2px solid #fff; border-radius:50%; color:#fff; font-size:15px; box-shadow:0 0 0 4px rgba(248,113,113,.35), 0 2px 8px rgba(0,0,0,.6); }
@@ -517,6 +521,9 @@ body[data-mode="mission"] #empty{ display:none; }
 .f-opts select,.f-opts input[type="number"]{ min-height:34px; padding:4px 8px; border:1px solid var(--line-2); border-radius:var(--r);
   background:var(--panel-2); color:var(--text); font:inherit; font-size:14px; }
 .f-opts input[type="number"]{ width:90px; }
+.f-angle label:not(.check){ flex:1; display:block; }
+.f-angle output{ color:var(--text); font-weight:700; }
+.f-angle input[type="range"]{ display:block; width:100%; margin-top:6px; accent-color:var(--accent); }
 
 /* The search area drawn in Fleet mode (js/features/fleet.js drawArea): numbered corners and its size */
 body[data-mode="fleet"][data-role="admin"] #map{ cursor:crosshair; }

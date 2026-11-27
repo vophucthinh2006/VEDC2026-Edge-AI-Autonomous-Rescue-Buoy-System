@@ -13,7 +13,7 @@ import { initVictims, onVictimsSnapshot, onVictimMessage, onAlertMessage } from 
 import { initLights, onLightsMessage, revertLights } from './features/lights.js';
 import { initHold, onHoldMessage, revertHold, noteHold } from './features/hold.js';
 import { initSearch, renderPlace, minimizeSearch } from './features/search.js';
-import { initFleet, renderFleet, onFleetDownlink, onTaskMessage, onRetMessage, onLinkMessage, onFormationMessage, sendReturn, retOf, formationRole } from './features/fleet.js';
+import { initFleet, renderFleet, onFleetDownlink, onTaskMessage, onRetMessage, onLinkMessage, onFormationMessage, sendReturn, retOf, formationRole, colorOf } from './features/fleet.js';
 import { initGauges } from './features/gauges.js';
 import { initDemo, assumePosition, setDemo } from './features/demo.js';
 
@@ -146,6 +146,7 @@ function renderList() {
     if (r.id === state.selected) el.setAttribute('aria-current', 'true');
     const main = document.createElement('span'); main.className = 'b-main';
     const name = document.createElement('b'); name.textContent = r.id;
+    name.style.setProperty('--boat', colorOf(r.id));   // its route's colour on the map (features/fleet.js)
     const tag = document.createElement('span'); tag.className = 'tag'; tag.dataset.tone = st.tone; tag.textContent = st.text;
     main.append(name, tag);
     const bars = document.createElement('span'); bars.className = 'sig'; bars.dataset.level = r.sig;
@@ -196,7 +197,7 @@ const loraWeak = L.circle([0, 0], { radius: LORA_WEAK_M, color: STATION_RED, wei
 function stationLabel() {
   const ss = stationStatus();
   const s = state.station;
-  const gps = ss === 'online' ? `GPS tốt${s.sats != null ? `, ${s.sats} vệ tinh` : ''}`
+  const gps = s.assumed ? 'GPS giả định' : ss === 'online' ? `GPS tốt${s.sats != null ? `, ${s.sats} vệ tinh` : ''}`
     : ss === 'nofix' ? 'Chưa có GPS, vị trí cuối' : 'Mất tín hiệu, vị trí cuối';
   return `<b>Trạm bờ</b><small>${gps}</small>`;
 }
@@ -546,6 +547,19 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || mode !== 'monitor' || !panel || e.target.closest('input, textarea, select')) return;
   setPanel('');
 });
+// Alt+Shift+P or Ctrl+Shift+P: PHAO-2 "sees" a person while its camera is out (/api/fake-person, its Pi asks every
+// 5 s). Hidden on purpose: no button, no toast, nothing in the log; the console says where it stands. Captured
+// first, so Ctrl+Shift+P does not open the browser's print dialog here.
+document.addEventListener('keydown', async e => {
+  if (!((e.altKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyP') || MOCK) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.repeat) return;
+  try {
+    const { on } = await fetch('/api/fake-person').then(r => r.json());
+    const res = await jsonPost('/api/fake-person', { on: !on });
+    console.info('PHAO-2 fake person:', res.ok ? (await res.json()).on : `HTTP ${res.status}`);
+  } catch (err) { console.info('PHAO-2 fake person:', err.message); }
+}, true);
 
 // A Leaflet control (the weather panel, the legend) moved into its drawer panel, always open there
 function intoDrawer(selector, slot) {
@@ -577,6 +591,13 @@ function stepBuoy(step) {
 
 // ---- Nút công cụ bản đồ ----
 $('btn-fit').addEventListener('click', fitAll);
+$('btn-station').addEventListener('click', () => {
+  const s = state.station;
+  if (!s || !s.hasPos) return toast('Trạm bờ chưa có vị trí GPS');
+  // Following a buoy would pull the map straight back to it
+  if (follow) { follow = false; store.set('follow', '0'); applyFollowBtn(); }
+  map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16));
+});
 $('btn-follow').addEventListener('click', () => {
   follow = !follow; store.set('follow', follow ? '1' : '0'); applyFollowBtn();
   const b = state.buoys.get(state.selected);
@@ -660,7 +681,9 @@ function onBuoyMessage(m) {
 }
 
 function onStationMessage(m) {
+  m = assumePosition(m, 'STATION');
   const s = state.station || { hasPos: false };
+  s.assumed = !!m.assumed;
   s.fix = m.fix === 1 ? 1 : 0;
   s.sats = Number.isFinite(m.sats) ? m.sats : null;
   s.hdop = Number.isFinite(m.hdop) ? m.hdop : null;
@@ -750,6 +773,14 @@ function moveForDemo(on, places) {
   for (const [id, b] of state.buoys) {
     if (on && places[id]) { [b.lat, b.lon] = places[id]; b.hasPos = true; updateMarker(id); }
     else if (!on && places[id] && b.fix !== 1) { b.hasPos = false; b.marker?.remove(); b.marker = null; }
+  }
+  const s = state.station;
+  if (s) {
+    // Off: the real place comes with the station's next frame; no fix, gone until then
+    if (on) { [s.lat, s.lon] = places.STATION; s.hasPos = true; }
+    else if (s.assumed && s.fix !== 1) { s.hasPos = false; stationMarker?.remove(); stationMarker = null; for (const c of [loraWeak, loraGood]) c.remove(); }
+    s.assumed = on;
+    updateStation();
   }
   renderList(); renderDetail();
 }

@@ -2,16 +2,19 @@
 // map, and a board in large type tells what is happening. On with the admin's button (kept by the server, off by
 // itself after 3 h; the Pis ask /api/demo) or, for this page only, with ?demo. The positions are those of
 // Rasp_Pi/config/judge_demo.yaml (PHAO-01) and Phao_2/pi4/config.json (PHAO-02): keep them the same.
-import { state, on, RISKS } from '../state.js';
+import { state, on, RISKS, isReturning, isGoingHome } from '../state.js';
 
-const ASSUMED = { 'PHAO-01': [10.879264, 106.806386], 'PHAO-02': [10.879264, 106.806414] };
+// Hội trường K, Đà Nẵng (the judges' room); PHAO-02 3 m east of PHAO-01; the station 3 m south of the pair,
+// 3.4 m from each (only here: the Worker's routes home still use its real GPS)
+const ASSUMED = { 'PHAO-01': [15.974963, 108.251469], 'PHAO-02': [15.974963, 108.251497], STATION: [15.974936, 108.251483] };
 const BY_URL = new URLSearchParams(location.search).has('demo');
 let on_ = BY_URL;
 export const isDemo = () => on_;
 
-// The buoy's frame with the assumed position, even when a real fix comes in: it must not move the demo.
-export function assumePosition(m) {
-  const at = on_ && ASSUMED[m.id];
+// The buoy's (or, with id 'STATION', the station's) frame with the assumed position, even when a real fix comes
+// in: it must not move the demo.
+export function assumePosition(m, id = m.id) {
+  const at = on_ && ASSUMED[id];
   return at ? { ...m, lat: at[0], lon: at[1], assumed: true } : m;
 }
 
@@ -32,6 +35,9 @@ export function tellVictim(v, before) {
   const risk = RISKS[v.risk].name.toLowerCase(), owner = ownerOf(v);
   if (!before) return say(`${v.buoy} thấy người (mức ${risk}). Trạm giao ${owner || v.buoy} nhận, dừng lại cứu.`);
   if (v.status === 'rescued' && before.status !== 'rescued') return say(`Đã cứu xong người do ${before.owner || v.buoy} nhận.`);
+  if (v.status === 'released' && before.status !== 'released') {
+    return say(`${before.owner || v.buoy} nhả người đó. Phao nào thấy tiếp sẽ nhận.`);
+  }
   const seen = names(v);
   if (seen.length > before.seen) say(`${seen.at(-1)} cũng thấy người đó. Trạm báo đã có ${owner}: ${seen.at(-1)} đi tiếp, không dừng.`);
   else if (v.owner !== before.owner && owner) say(`${owner} nhận người đó.`);
@@ -90,9 +96,15 @@ export function initDemo(c) {
     onSet(want);
   });
   show();
-  const held = new Map();
+  // The dashboard's stop and call home, both ways: the board kept "đang dừng" long after "Chạy tiếp" (2026-11-27)
+  const held = new Map(), home = new Map();
   on('buoy', ({ id, b }) => {
     if (b.hold && !held.get(id)) say(`${id} đang dừng theo lệnh từ dashboard.`);
+    else if (!b.hold && held.get(id)) say(`${id} chạy tiếp theo lệnh từ dashboard.`);
     held.set(id, b.hold);
+    const going = isReturning(b) || isGoingHome(id);
+    if (going && !home.get(id)) say(`${id} được gọi về bờ.`);
+    else if (!going && home.get(id)) say(`${id} thôi về bờ, chạy tiếp.`);
+    home.set(id, going);
   });
 }
