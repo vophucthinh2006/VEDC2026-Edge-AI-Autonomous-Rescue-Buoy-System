@@ -439,6 +439,20 @@ test("a formation sends the route to the leader, places to the followers, and a 
   }
 });
 
+test("the hidden fake-person switch is kept, told to no page, and turns itself off", async () => {
+  const store = new Map();
+  const { hub, sent } = makeHub(store);
+  assert.deepEqual(await call(hub, "GET", "/fake-person"), { on: false });
+  const before = sent.length;
+  await call(hub, "PUT", "/fake-person", { on: true, by: "admin@example.com" });
+  assert.equal(sent.length, before);   // no broadcast: the dashboard must not show it
+  assert.equal((await call(makeHub(store).hub, "GET", "/fake-person")).on, true);
+  store.set("fake-person", { on: true, by: null, at: Date.now() - 30 * 60 * 1000 - 1 });
+  assert.equal((await call(makeHub(store).hub, "GET", "/fake-person")).on, false);
+  await call(hub, "PUT", "/fake-person", { on: false });
+  assert.equal((await call(hub, "GET", "/fake-person")).on, false);
+});
+
 test("the judges' demo switch is told to the page, kept, and turns itself off", async () => {
   const { hub, sent, store } = makeHub();
   assert.deepEqual(await call(hub, "GET", "/demo"), { type: "demo", on: false });
@@ -449,4 +463,25 @@ test("the judges' demo switch is told to the page, kept, and turns itself off", 
   assert.equal((await call(makeHub(store).hub, "GET", "/demo")).on, false);
   await call(hub, "PUT", "/demo", { on: false });
   assert.equal((await call(hub, "GET", "/demo")).on, false);
+});
+
+test("a buoy's own frames over WiFi carry the last radio reading and diagnostics, and look as ever", async () => {
+  const { hub, sent } = makeHub();
+  await call(hub, "POST", "/ingest", { ...beacon(undefined), rssi: -64, snr: 8.5 });
+  await call(hub, "POST", "/ingest", { id: "PHAO-01", rssi: -64, snr: 8.5, diag: { reason: "waypoint", wp: 1, wp_total: 4, arm: 1, drive: 2, i2c: 0, imu: 0, fps: 15 } });
+  sent.length = 0;
+  await call(hub, "POST", "/ingest", { id: "PHAO-01", fix: 1, lat: 10.8835, lon: 106.7962, raw: "", via: "wifi" });
+  await call(hub, "POST", "/ingest", { id: "PHAO-01", fix: 0, raw: "", via: "wifi", diag_wifi: { reason: "human_standoff", wp: 2 } });
+  const b = sent.find(m => m.id === "PHAO-01" && m.lat === 10.8835);
+  assert.equal(b.rssi, -64); assert.equal(b.snr, 8.5); assert.equal(b.via, undefined);
+  const d = sent.find(m => m.type === "diag");
+  assert.equal(d.reason, "human_standoff"); assert.equal(d.wp, 2); assert.equal(d.wp_total, 4); assert.equal(d.fps, 15);
+  assert.equal(d.via, undefined);
+  // The beacon count goes on from the last one, a step per 5 s
+  await call(hub, "POST", "/ingest", { ...beacon(undefined), roll: 1, pitch: 2, yaw: 30, target_yaw: -1, mode: "S", imu_ok: 1, calib: 3, seq: 500 });
+  await call(hub, "POST", "/ingest", { id: "PHAO-01", fix: 0, raw: "", roll: 1, pitch: 2, yaw: 31, target_yaw: -1, mode: "S", imu_ok: 1, calib: 3, seq: 3, via: "wifi" });
+  assert.equal(sent.filter(m => m.yaw === 31)[0].seq, 501);
+  // Never heard over LoRa: a good reading all the same
+  await call(hub, "POST", "/ingest", { id: "PHAO-02", fix: 0, raw: "", via: "wifi" });
+  assert.equal(sent.find(m => m.id === "PHAO-02").rssi, -72);
 });

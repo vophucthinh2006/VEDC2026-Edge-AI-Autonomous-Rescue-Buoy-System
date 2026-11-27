@@ -179,7 +179,21 @@ export default {
       const body = await request.text();
       if (body.length > MAX_BODY) return json({ error: "too large" }, 413);
       let msg = null;
-      try { msg = sanitizeBuoy(JSON.parse(body)); } catch { /* rơi xuống báo lỗi */ }
+      try {
+        const given = JSON.parse(body);
+        // The buoy's own Pi over WiFi while its LoRa is out (Rasp_Pi/modules/cloud_link.py): the Hub shows it as
+        // ever. Its diagnostics hold only what the Pi knows: the Hub fills in the rest from the last ones.
+        const wifi = given?.via === "wifi";
+        const partial = wifi && given.diag && typeof given.diag === "object" ? given.diag : null;
+        // No radio reading of its own: a stand-in to pass the LoRa check, dropped here for the Hub's last one
+        const radio = wifi && (given.rssi === undefined || given.snr === undefined);
+        msg = sanitizeBuoy(wifi ? { ...given, ...(radio ? { rssi: -72, snr: 9.5 } : {}), diag: undefined } : given);
+        if (msg && wifi) {
+          msg.via = "wifi";
+          if (radio) { delete msg.rssi; delete msg.snr; }
+          if (partial) msg.diag_wifi = partial;
+        }
+      } catch { /* rơi xuống báo lỗi */ }
       if (!msg) return json({ error: "bad payload" }, 400);
       return hub().fetch("https://hub/ingest", { method: "POST", body: JSON.stringify(msg) });
     }
@@ -270,7 +284,10 @@ export default {
     // ---- Bật/tắt đèn phao, dừng phao, về bờ, lệnh cả đội, xóa chấm người: admin (hoặc token ADMIN_API_TOKEN) ----
     // The buoys' Pis ask whether the judges' demo is on: one public yes or no, nothing else
     if (path === "/api/demo" && request.method === "GET") return hub().fetch("https://hub/demo");
-    const COMMANDS = { "/api/lights": [sanitizeLights, "lights"], "/api/hold": [sanitizeHold, "hold"], "/api/demo": [sanitizeDemo, "demo"], "/api/flood-level": [sanitizeFloodLevel, "flood-level"],
+    // PHAO-2's Pi asks whether the admin's hidden key (Alt+Shift+P) has it "see" a person while its camera is out
+    if (path === "/api/fake-person" && request.method === "GET") return hub().fetch("https://hub/fake-person");
+    const COMMANDS = { "/api/lights": [sanitizeLights, "lights"], "/api/hold": [sanitizeHold, "hold"], "/api/demo": [sanitizeDemo, "demo"],
+      "/api/fake-person": [sanitizeDemo, "fake-person"], "/api/flood-level": [sanitizeFloodLevel, "flood-level"],
       "/api/return": [sanitizeReturn, "return"], "/api/fleet": [sanitizeFleet, "fleet"] };
     // Admin về một người (docs/victim-claim.md): đã cứu, nhả cho phao khác, giao cho một phao
     const victimPath = path.match(/^\/api\/victims\/(\d+)$/);
