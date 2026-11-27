@@ -67,6 +67,7 @@ class Report:
     confidence: float
     risk: int
     why: str                 # "found" | "risk" (the followed person's changed) | "moved" (the periodic one)
+                             # | "again" (still there, placed from the assumed position: Reporter)
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,8 @@ class _Track:
     confidence: float = 0.0
     risk: int = 1
     reported: bool = False
+    reported_at: float = 0.0
+
 
 
 def _reckon(snap: Snapshot, world_deg: float, distance_m: float) -> tuple[float, float] | None:
@@ -104,14 +107,19 @@ class Reporter:
     """Everybody the camera sees, followed or not, is reported once: seen in confirm_frames
     detector passes within confirm_s (as Follow confirms), and not within dedup_m of somebody
     already reported. Without a GPS fix people are told apart by compass bearing only, and such a
-    report is forgotten after forget_s (the boat may have moved since)."""
+    report is forgotten after forget_s (the boat may have moved since).
+    Placed from the assumed position (the judges' demo, demo.assumed_position) somebody seen there is told
+    "again" every forget_s, still in view or back in it (a VICTIM_UPDATE, not counted by the F407): the boat
+    never moves there, so after the dashboard's "Xoá hết" they came back only with a restart of this program
+    (2026-11-27)."""
 
     def __init__(self, confirm_frames: int, confirm_s: float, dedup_m: float = 5.0, gate_deg: float = 10.0,
                  forget_s: float = 60.0) -> None:
         self.confirm_frames, self.confirm_s = confirm_frames, confirm_s
         self.dedup_m, self.gate_deg, self.forget_s = dedup_m, gate_deg, forget_s
         self._tracks: list[_Track] = []
-        self._reported: list[tuple[tuple[float, float] | None, float, float]] = []   # position, compass bearing, when
+        # position, compass bearing, when, placed from the assumed position
+        self._reported: list[tuple[tuple[float, float] | None, float, float, bool]] = []
         self._frame = float("-inf")   # timestamp of the last detector pass taken
 
     def observe(self, snap: Snapshot, now: float, claimed: tuple[tuple[float, float], ...] = (),
@@ -134,20 +142,30 @@ class Reporter:
             while track.times and now - track.times[0] > self.confirm_s:
                 track.times.popleft()
         self._tracks = [k for k in self._tracks if k.times]
+        assumed = snap.assumed_position is not None and (snap.gps.fix < 2 or snap.assumed_forced)
         self._reported = [r for r in self._reported if r[0] is not None or now - r[2] <= self.forget_s]
         reports = []
         for track in self._tracks:
-            if track.reported or len(track.times) < self.confirm_frames:
+            if len(track.times) < self.confirm_frames:
                 continue
-            track.reported = True
+            if track.reported and not (assumed and now - track.reported_at >= self.forget_s):
+                continue
+            again = track.reported
+            track.reported, track.reported_at = True, now
             position = _reckon(snap, track.world_deg, track.distance_m)
-            if any(_same(snap, position, track.world_deg, p, w, self.dedup_m, self.gate_deg) for p, w, _ in self._reported):
-                continue
+            match = next((i for i, (p, w, _, _) in enumerate(self._reported)
+                          if _same(snap, position, track.world_deg, p, w, self.dedup_m, self.gate_deg)), None)
+            if match is not None:
+                when, by_assumed = self._reported[match][2:]
+                if not (by_assumed and now - when >= self.forget_s):
+                    continue      # told already: with a real fix for good, from the assumed position for forget_s
+                del self._reported[match]
+                again = True      # back in view after a while: the shore may have dropped them ("Xoá hết")
             if position is not None and any(haversine_m(*position, *c) <= claim_m for c in claimed):
                 continue
-            self._reported.append((position, track.world_deg, now))
+            self._reported.append((position, track.world_deg, now, assumed))
             lat, lon = position if position is not None else (0.0, 0.0)
-            reports.append(Report(lat, lon, track.confidence, track.risk, "found"))
+            reports.append(Report(lat, lon, track.confidence, track.risk, "again" if again else "found"))
         return reports
 
 
@@ -200,6 +218,7 @@ class Mission:
         self._ignored: list[tuple[float, tuple[float, float] | None, float]] = []   # until, position, compass bearing
         # People another boat looks after ($SKP): position -> until; _skip_seen: the newest $SKP taken
         self._claimed: dict[tuple[float, float], float] = {}
+        self._why_at = 0.0                 # the last 'people seen, none followed' log line (_pick)
         self._skip_seen = float("-inf")
         self._risk = 0                     # the followed person's risk last reported
         self._risk_new, self._risk_count, self._risk_seen = 0, 0, 0.0
@@ -356,8 +375,13 @@ class Mission:
             self._enter(IDLE, self.route.describe())
             return Step(self.follow.stand_by(snap), reports, supplies)
         speed_limit = self.leader_speed_mps if leading else None
+        picked = self._pick(snap)
         planned, events = self.follow.step(replace(snap, waypoint=waypoint, goal_speed=goal_speed, speed_limit=speed_limit,
-                                                   human_target=self._pick(snap)), now)
+                                                   human_target=picked), now)
+        if picked is not None and self.follow.phase != FOLLOWING and now - self._why_at >= 5.0:
+            self._why_at = now
+            self.log.info("a %s person %.1f m off, not followed yet: %d of %d sightings within %.1f s", RISK_NAMES[picked.risk],
+                          picked.distance_m, len(self.follow._sightings), self.follow.confirm_frames, self.follow.confirm_s)
         for event in events:
             if event.kind == "found":
                 self._risk = self._risk_new = event.risk
@@ -410,6 +434,15 @@ class Mission:
         """Who to follow: never somebody on a boat or left alone after taking the supplies; the
         highest risk, then the one followed already (by compass bearing), else the nearest."""
         candidates = [t for t in snap.human_targets if t.risk != SAFE and not self._ignored_target(snap, t)]
+        if snap.human_targets and not candidates and snap.scan_timestamp - self._why_at >= 5.0:
+            # Once in 5 s: why nobody in view is followed (the stand demo stood on PATROL with people in view)
+            self._why_at = snap.scan_timestamp
+            safe = sum(t.risk == SAFE for t in snap.human_targets)
+            claimed = sum(t.risk != SAFE and self._is_claimed(_reckon(snap, (snap.imu.yaw_deg + t.bearing_body_deg) % 360.0, t.distance_m))
+                          for t in snap.human_targets)
+            self.log.info("%d in view, none followed: %d on a boat (SAFE), %d near a person another boat looks after "
+                          "(%d such places held), %d left alone (%d places)", len(snap.human_targets), safe, claimed,
+                          len(self._claimed), len(snap.human_targets) - safe - claimed, len(self._ignored))
         if not candidates:
             return None
         if self.follow.target is not None:

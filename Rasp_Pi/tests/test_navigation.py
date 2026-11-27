@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from math import cos, radians
 from time import monotonic
 
@@ -128,6 +129,11 @@ class NavigationTest(unittest.TestCase):
         # The LiDAR still has its say: an obstacle on the bow stops it (and, the stern clear, backs it off).
         blocked = Snapshot(no_fix.imu, no_fix.gps, no_fix.system, (Obstacle(0, 0.8, 0.2),), now, (10.001, 106), None)
         self.assertEqual(BapfNavigator({**self.vehicle, "gps_required": False}, self.planner).plan(blocked).mode, "BACK")
+        # The judges' demo: steered to the waypoint from the assumed position (due north of it here)
+        demo = replace(no_fix, assumed_position=(10.0, 106.0))
+        command = BapfNavigator({**self.vehicle, "gps_required": False}, self.planner).plan(demo)
+        self.assertEqual((command.mode, command.reason), ("AUTO", "assumed_gps"))
+        self.assertAlmostEqual(command.heading_deg, 0.0, places=3)
         # By default the old way: a bearing to the waypoint (the safety arbiter then stops it).
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(no_fix).reason, "waypoint")
 

@@ -11,7 +11,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from math import atan, cos, degrees, radians, tan
+from math import atan, cos, degrees, exp, radians, tan
 from time import monotonic, sleep, strftime
 from typing import Callable
 
@@ -131,6 +131,12 @@ class VisionWorker(threading.Thread):
         self._tilt_home = float(camera.get("tilt_home_deg", 10.0)) if tilt else 0.0
         self._tilt = self._sent_tilt = self._tilt_home
         self._sent_at = 0.0
+        # (time, pan, tilt) as commanded lately: where the camera looked when a frame was taken is
+        # camera.pan_lag_s back (exposure, USB, the servo's travel). Without it every frame before the
+        # servo arrives adds the same step again, and the faster the detector the wilder the swing.
+        self._looked: deque[tuple[float, float, float]] = deque(maxlen=100)
+        self._tracked_at = 0.0
+        self._riskier_since: float | None = None   # somebody at a higher risk than the one followed, since
         # Search sweep (camera.scan): only while the autopilot runs the search pattern.
         scan = camera.get("scan") or {}
         self._scan = make_scan(scan)
@@ -234,11 +240,12 @@ class VisionWorker(threading.Thread):
             return None
         return signed_angle_deg(bearing_deg(snap.gps.lat_deg, snap.gps.lon_deg, *snap.focus) - snap.imu.yaw_deg)
 
-    def _follow(self, detections: list[PersonDetection], pan_deg: float) -> PersonDetection | None:
+    def _follow(self, detections: list[PersonDetection], pan_deg: float, now: float) -> PersonDetection | None:
         """Which of several people the camera stays on; never one on a boat (SAFE), so None when
         nobody else is in view. The one the rescue logic is going to, if it named one (state
         focus); else the one followed in the last frame, unless somebody at a higher risk came into
-        view; else the highest risk, nearest first. Without this the tallest box won every frame,
+        view and kept it follow_switch_s (the risk flickers from frame to frame); else the highest
+        risk, nearest first. Missed in a frame, they are waited for (None) detection_hold_s. Without this the tallest box won every frame,
         and with two people equally far the choice, the servo and the position sent to the
         autopilot could change from one frame to the next."""
         candidates = sorted((d for d in detections if d.risk != SAFE), key=lambda d: (-d.risk, -d.box_height_frac))
@@ -251,8 +258,17 @@ class VisionWorker(threading.Thread):
         nearest = min(candidates, key=lambda d: abs(signed_angle_deg(pan_deg + d.bearing_cam_deg - wanted)))
         gate = float(self.c.get("follow_gate_deg", 15.0))
         if abs(signed_angle_deg(pan_deg + nearest.bearing_cam_deg - wanted)) > gate:
-            return candidates[0]
-        return candidates[0] if focus is None and nearest.risk < candidates[0].risk else nearest
+            self._riskier_since = None
+            return None if focus is None and now - self._last_seen <= float(self.c.get("detection_hold_s", 0.4)) else candidates[0]
+        if focus is not None or nearest.risk >= candidates[0].risk:
+            self._riskier_since = None
+            return nearest
+        if self._riskier_since is None:
+            self._riskier_since = now
+        if now - self._riskier_since < float(self.c.get("follow_switch_s", 1.0)):
+            return nearest
+        self._riskier_since = None
+        return candidates[0]
 
     def _on_roof(self, detection: PersonDetection, tilt_deg: float, distance_m: float | None = None) -> bool:
         """Feet (box bottom) more than camera.roof_min_deg above the horizon: on a roof, not in the
@@ -304,7 +320,10 @@ class VisionWorker(threading.Thread):
             # Too close to size up. The person the boat is going to: hold at the stand-off instead of
             # guessing. Anybody else, often somebody on a roof whose head is out of the frame: no
             # range. Placed at the stand-off they became a phantom right at the boat, "reached" at once.
-            return self.standoff_m if followed and snap.focus is not None else None
+            # main.py (the F407 boat) sets no focus: camera.cropped_is_standoff lets the one followed be held
+            # at the stand-off all the same (the stand demo: somebody close to the camera was dropped as lost).
+            held = snap.focus is not None or bool(self.c.get("cropped_is_standoff", False))
+            return self.standoff_m if followed and held else None
         if not elevated:
             # A swimmer's waterline is below the horizon by atan(camera height / range). A box whose bottom
             # sits well above that is somebody standing clear of the water whose box came out wide
@@ -394,6 +413,27 @@ class VisionWorker(threading.Thread):
                 else:
                     self.send_pan(self._pan)
                 self._sent_pan, self._sent_tilt, self._sent_at = self._pan, self._tilt, now
+                self._looked.append((now, self._pan, self._tilt))
+
+    def _looking(self, at: float) -> tuple[float, float]:
+        """(pan, tilt) commanded at that time; the present ones while nothing that old is known."""
+        with self._pan_lock:
+            for time, pan, tilt in reversed(self._looked):
+                if time <= at:
+                    return pan, tilt
+            return self._pan, self._tilt
+
+    def _track(self, person: PersonDetection, pan_deg: float, tilt_deg: float, now: float) -> None:
+        """Turn toward the person seen while the camera looked at (pan_deg, tilt_deg): toward the angle
+        they stand at, at the same speed whatever the detector's frame rate."""
+        with self._pan_lock:
+            gain = 1.0 - exp(-min(0.5, max(0.0, now - self._tracked_at)) / float(self.c.get("track_tau_s", 0.5)))
+            self._tracked_at = now
+            self._pan = track_pan(self._pan, pan_deg + person.bearing_cam_deg - self._pan, gain, self.c["pan_deadband_deg"], self.c["pan_limit_deg"])
+            if self._tilt_on:
+                self._tilt = track_pan(self._tilt, tilt_deg + person.elevation_cam_deg - self._tilt, gain,
+                                       float(self.c.get("tilt_deadband_deg", self.c["pan_deadband_deg"])), self._tilt_high, self._tilt_low)
+            self._publish_pan(now)
 
     def _sweep_step(self, now: float) -> None:
         """Move a smooth sweep on to `now` and send the angle; nothing outside a smooth sweep."""
@@ -531,8 +571,7 @@ class VisionWorker(threading.Thread):
                     self.log.info("detector on: a route to run")
                     self._detector_on = True
                 self._sweep_step(now)        # without the pan thread (pan_rate_hz: 0), once per frame
-                pan_at_capture = self._pan   # the sweep moves on while the detector runs
-                tilt_at_capture = self._tilt
+                pan_at_capture, tilt_at_capture = self._looking(now - float(self.c.get("pan_lag_s", 0.2)))
                 # Simulator only (camera.max_fps): hold the detector to the rate expected of the Pi.
                 if max_fps and now - self._last_frame < 1.0 / max_fps:
                     continue
@@ -543,7 +582,7 @@ class VisionWorker(threading.Thread):
                 busy = monotonic() - now
                 now = monotonic()
                 self._log_rate(now, busy)
-                detection = self._follow(detections, pan_at_capture) if detections else None
+                detection = self._follow(detections, pan_at_capture, now) if detections else None
                 if detection is not None:
                     with self._pan_lock:
                         self._scanning = False   # somebody to follow in view: stop the sweep, the servo now follows them
@@ -586,13 +625,7 @@ class VisionWorker(threading.Thread):
                         # The person followed until detection_hold_s ago stays the target meanwhile.
                         self.state.update_human_targets(tuple(targets), self.state.snapshot().human_target)
                     continue
-                with self._pan_lock:
-                    # From where the camera pointed when the frame was taken, not where the sweep got to since.
-                    self._pan = track_pan(pan_at_capture, detection.bearing_cam_deg, self.c["pan_gain"], self.c["pan_deadband_deg"], self.c["pan_limit_deg"])
-                    if self._tilt_on:
-                        self._tilt = track_pan(tilt_at_capture, detection.elevation_cam_deg, float(self.c.get("tilt_gain", self.c["pan_gain"])),
-                                               float(self.c.get("tilt_deadband_deg", self.c["pan_deadband_deg"])), self._tilt_high, self._tilt_low)
-                    self._publish_pan(now)
+                self._track(detection, pan_at_capture, tilt_at_capture, now)
                 self.state.update_human_targets(tuple(targets), target)
                 if target is None:
                     continue

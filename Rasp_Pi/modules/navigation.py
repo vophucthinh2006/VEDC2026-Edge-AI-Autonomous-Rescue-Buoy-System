@@ -292,6 +292,11 @@ class BapfNavigator:
             desired_heading = imu.yaw_deg
             desired_speed = float(self.v["max_speed_mps"])
             reason = "bow_no_gps"
+            if snapshot.assumed_position is not None:
+                # The judges' demo (demo.assumed_position): the rudder turns to the waypoint's bearing from the
+                # assumed place. The boat never moves from it, so it never arrives: the same waypoint for good.
+                desired_heading = bearing_deg(*snapshot.assumed_position, *goal)
+                reason = "assumed_gps"
         elif goal is not None and snapshot.goal_speed is not None:
             # In formation (modules/formation.py): the point moves with the leader and the mission sets
             # the speed that keeps the boat at its place; 0 with the leader still and the boat there.
