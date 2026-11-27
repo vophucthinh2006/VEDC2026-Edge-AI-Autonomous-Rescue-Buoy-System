@@ -40,6 +40,9 @@ class Stm32Uart(threading.Thread):
         self._reopen_s = reopen_s
         self.outbound: queue.Queue[Outbound] = queue.Queue(maxsize=100)
         self.log = logging.getLogger(__name__)
+        self._skp_logged: dict[tuple[str, str], float] = {}   # $SKP place -> when last logged
+        # Where $LNK goes: the state, or modules/wifi_fallback.py, which keeps it while LoRa is out
+        self.on_link: Callable[..., None] = self._state.update_link
         self.rx_errors = 0
         self.connected = False
         self.drops = 0            # times the port failed after it had been open
@@ -91,7 +94,7 @@ class Stm32Uart(threading.Thread):
                     home = (float(packet.fields[4]), float(packet.fields[5]))
                 hold = len(packet.fields) >= 7 and packet.fields[6] == "1"
                 ret = len(packet.fields) >= 8 and packet.fields[7] == "1"
-                self._state.update_link(bool(int(shore_ok)), float(heard_ago) if heard_ago else -1.0, home, hold, ret)
+                self.on_link(bool(int(shore_ok)), float(heard_ago) if heard_ago else -1.0, home, hold, ret)
             elif packet.command == "FOL" and len(packet.fields) >= 4:
                 # $FOL,seq,leader,right_m,back_m once a second: the boat's place in a formation
                 # (docs/fleet-control.md); "seq,,," while it sails in none.
@@ -105,6 +108,10 @@ class Stm32Uart(threading.Thread):
                 # $SKP,seq,lat,lon: a person another boat looks after, or already rescued (docs/victim-claim.md)
                 _, lat, lon = packet.fields[:3]
                 self._state.update_skip(float(lat), float(lon))
+                # The station names a claimed person in every ACK (about 5 s): logged once a minute per place
+                if monotonic() - self._skp_logged.get((lat, lon), -60.0) >= 60.0:
+                    self._skp_logged[(lat, lon)] = monotonic()
+                    self.log.info("$SKP: leave alone the person at %s, %s (another boat looks after them, or rescued)", lat, lon)
             elif packet.command == "RTE":
                 route = self._routes.feed(packet.fields)
                 if route is not None:
