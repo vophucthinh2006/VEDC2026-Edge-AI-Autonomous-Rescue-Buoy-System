@@ -14,6 +14,10 @@
   "max_range_m": 10,
   "demo_flag": "~/demo_gps",
   "demo_url": null,
+  "wait_for_task": true,
+  "fake_flag": "~/fake_person",
+  "fake_url": null,
+  "cloud": {"url": "https://mliot-redgescue.vinh-vo28022005.workers.dev", "token_file": "~/.vedc_ingest_token", "after_s": 15},
   "camera": {
     "backend": "picamera2",
     "device": 0,

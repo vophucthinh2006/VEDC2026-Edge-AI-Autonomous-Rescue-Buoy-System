@@ -8,7 +8,7 @@ import random
 import sys
 import time
 
-from protocol import ID, Claims, Relay, NMEA, ack, beacon, coordinate, diag, distance, offset, victim
+from protocol import ID, Claims, Relay, NMEA, ack, beacon, coordinate, diag, distance, offset, route, victim
 
 DIAG_SECONDS = 10   # LORA_DIAG_PERIOD_MS of the F407
 UPLINK_HOLD = 1.6  # s: past the origin's ~1.5 s ACK listen window
@@ -32,6 +32,14 @@ class Engine:
         self.jobs = deque(maxlen=16)
         self.last_ack = -1e9
         self.target = self.fallback = coordinate(*cfg["demo_target"]) if cfg.get("demo_target") else None
+        # wait_for_task: no person search until the admin gives this buoy a route on the dashboard (an RTE with points)
+        self.wait_for_task = cfg.get("wait_for_task", False)
+        self.route = None    # (rev, count) of the station's last RTE for this buoy, None until one is heard
+        if self.wait_for_task: self.state = "NO_TASK"
+
+    @property
+    def active(self):
+        return not self.wait_for_task or bool(self.route and self.route[1] > 0)
 
     def locate(self, where, now):
         """(target, source) of the person, or None when they are further than max_range_m. self.demo, the switch: the
@@ -50,6 +58,7 @@ class Engine:
         return target, "gps_and_camera" if fix else "assumed_position_and_camera"
 
     def detected(self, confidence, now, risk=2, where=None):
+        if not self.active: return
         located = self.locate(where, now)
         if located is None: return
         self.target, source = located
@@ -66,28 +75,52 @@ class Engine:
         self.count = max(1, self.count)
         self.persist(self.seq, self.count)
         self.pending = {"seq": self.seq, "frame": victim(self.id, self.seq, self.target, confidence, self.count, risk),
-                        "next": now, "attempts": 0}
+                        "next": now, "attempts": 0,
+                        # the same report as the station posts it, for the WiFi fallback (wifi.py)
+                        "event": {"seq": self.seq, "type": "V", "lat": round(self.target[0], 7), "lon": round(self.target[1], 7),
+                                  "risk": int(risk), "conf": round(max(0.0, min(1.0, confidence)), 2), "count": self.count}}
         self.state = "WAITING_ACK"
         self.emit("DETECTION", target=self.target, sequence=self.seq, confidence=confidence, risk=risk,
                   position_source=source)
 
+    # What the station tells this buoy, over LoRa (receive) or read from the Worker over WiFi (wifi.py)
+    def take_route(self, got):
+        was = self.active; self.route = got
+        if self.active != was:
+            if not self.active:
+                self.pending = None; self.state = "NO_TASK"
+            else: self.state = "SEARCHING"
+            self.emit("TASK", on=self.active, rev=got[0], points=got[1])
+
+    def take_skip(self, skip, now):
+        self.claims.add(skip, now)
+        if self.target and distance(self.target, skip) <= self.claims.radius:
+            self.state = "SUPPRESSED"
+            self.emit("SUPPRESSED", reason="shore_claim", target=skip)
+
+    def acked(self, seq, now):
+        if self.pending and seq == self.pending["seq"]:
+            self.pending = None
+            # ACK confirms delivery, not an explicit owner identifier.
+            if self.state != "SUPPRESSED": self.state = "REPORT_ACKED"
+            self.next_report = now + 20
+            self.emit("REPORT_ACKED", sequence=seq, state=self.state)
+
     def receive(self, frame, now):
+        if frame.startswith("RTE,"):
+            try: got = route(frame, self.id)
+            except (ValueError, UnicodeError): pass   # another buoy's route, or a bad one: the relay below decides
+            else:
+                self.last_ack = now   # the station answered this buoy
+                self.take_route(got)
+                return
         if frame.startswith("ACK,"):
             try: seq, skip = ack(frame, self.id)
             except (ValueError, UnicodeError): pass
             else:
                 self.last_ack = now
-                if skip:
-                    self.claims.add(skip, now)
-                    if self.target and distance(self.target, skip) <= self.claims.radius:
-                        self.state = "SUPPRESSED"
-                        self.emit("SUPPRESSED", reason="shore_claim", target=skip)
-                if self.pending and seq == self.pending["seq"]:
-                    self.pending = None
-                    # ACK confirms delivery, not an explicit owner identifier.
-                    if self.state != "SUPPRESSED": self.state = "REPORT_ACKED"
-                    self.next_report = now + 20
-                    self.emit("REPORT_ACKED", sequence=seq, state=self.state)
+                if skip: self.take_skip(skip, now)
+                self.acked(seq, now)
                 return
         if frame.startswith("ACK,"):
             # The shore heard that buoy directly: its held uplink no longer needs forwarding.
@@ -127,7 +160,8 @@ class Engine:
         if now >= self.next_beacon:
             self.next_beacon = now + self.cfg["beacon_seconds"] + random.uniform(0, 0.5)
             self.beacon_seq += 1
-            return beacon(self.id, self.beacon_seq, self.gps.fix(now), self.count), "own"
+            searching = self.active and bool(self.route and self.route[1] > 0)
+            return beacon(self.id, self.beacon_seq, self.gps.fix(now), self.count, self.route, searching), "own"
         # Last, and never in the middle of a report or a relayed frame: the station does not answer it.
         if now >= self.next_diag and not self.jobs and not self.pending:
             self.next_diag = now + DIAG_SECONDS
@@ -162,11 +196,23 @@ def main():
             temp.replace(state_file)
         engine = Engine(cfg, emit, persist, saved.get("seq", 0), saved.get("count", 0))
         import serial
-        switch = None
-        if cfg.get("assumed_position"):
+        switch = fake = None
+        if cfg.get("assumed_position") or cfg.get("fake_url") or cfg.get("fake_flag"):
             sys.path.append(str(Path(cfg["camera"]["rasp_pi"]).resolve()))
             from modules.demo_switch import DemoSwitch
-            switch = DemoSwitch(cfg.get("demo_flag"), cfg.get("demo_url"))
+            if cfg.get("assumed_position"): switch = DemoSwitch(cfg.get("demo_flag"), cfg.get("demo_url"))
+            # The admin's hidden key on the dashboard (/api/fake-person), or the file: a person "seen" without the camera
+            if cfg.get("fake_url") or cfg.get("fake_flag"): fake = DemoSwitch(cfg.get("fake_flag"), cfg.get("fake_url"))
+        faking = False
+        # LoRa out: the station's work over WiFi (wifi.py), with the station's token from cloud.token_file
+        wifi = None
+        if cfg.get("cloud"):
+            sys.path.append(str(Path(cfg["camera"]["rasp_pi"]).resolve()))
+            from modules.cloud_link import Cloud, load_token
+            from wifi import WifiLink
+            token = load_token(cfg["cloud"].get("token_file"))
+            if token: wifi = WifiLink(cfg["cloud"], Cloud(cfg["cloud"]["url"], token), emit)
+            else: emit("WIFI_OFF", reason="no token in " + str(cfg["cloud"].get("token_file")))
         camera = None
         if not args.no_camera:
             from camera import Camera
@@ -175,14 +221,19 @@ def main():
              detector=None if args.no_camera else cfg["camera"]["detector"])
         port = None; buffer = bytearray(); busy_until = 0; quiet_until = 0
         tx_kind = None; sent = None; last_frame = 0; consecutive = 0; reconnect = 0; ready = False
-        ping_due = 0; camera_error = None; status_due = 0; flag_due = 0
+        ping_due = 0; camera_error = None; status_due = 0; flag_due = 0; led_sent = None; led_due = 0; person_at = -1e9
         try:
             while True:
                 now = time.monotonic()
+                if wifi: wifi.tick(engine, now)
                 if now >= flag_due:
                     flag_due = now+1
                     if switch and engine.demo != switch.on:
                         engine.demo = not engine.demo; emit("DEMO_GPS", on=engine.demo)
+                    if fake and faking != fake.on:
+                        faking = not faking; emit("FAKE_PERSON", on=faking)
+                if faking and engine.active:
+                    engine.detected(0.9, now, 2); person_at = now
                 if camera and camera.error != camera_error:
                     camera_error = camera.error
                     if camera_error: emit("CAMERA_ERROR", detail=camera_error)
@@ -192,8 +243,8 @@ def main():
                     if captured > last_frame:
                         last_frame = captured
                         consecutive = consecutive+1 if score > 0 else 0
-                        if consecutive >= cfg["camera"]["confirm_frames"] and now-captured < 3:
-                            engine.detected(score, now, risk, where)
+                        if consecutive >= cfg["camera"]["confirm_frames"] and now-captured < 3 and engine.active:
+                            engine.detected(score, now, risk, where); person_at = now
                 if port is None and now >= reconnect:
                     try:
                         port = serial.Serial(cfg["serial_port"], cfg["baud"], timeout=0, write_timeout=0.2)
@@ -231,6 +282,12 @@ def main():
                             elif text.startswith("STATUS,"): emit("BRIDGE_STATUS", detail=text)
                         if not ready and now >= ping_due:
                             port.write(b"PING\n"); ping_due=now+3
+                        # PC13 on the F103 while the camera sees a person, held 2 s so one missed frame does not blink it;
+                        # repeated each second, the F103 drops it after 3 s.
+                        seen = now-person_at < 2
+                        if seen != led_sent or now >= led_due:
+                            if seen != led_sent: emit("LED", on=seen)
+                            port.write(b"LED,1\n" if seen else b"LED,0\n"); led_sent=seen; led_due=now+1
                         if ready and now >= busy_until and now >= quiet_until:
                             job = engine.next_frame(now)
                             if job:
