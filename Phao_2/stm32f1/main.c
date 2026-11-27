@@ -114,8 +114,12 @@ static bool can_send(uint32_t id, const uint8_t *data, uint8_t len) {
 int main(void) {
     HAL_Init(); clock_init();
     __HAL_RCC_AFIO_CLK_ENABLE(); __HAL_AFIO_REMAP_SWJ_NOJTAG();
-    __HAL_RCC_GPIOA_CLK_ENABLE(); __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE(); __HAL_RCC_GPIOB_CLK_ENABLE(); __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_USART1_CLK_ENABLE(); __HAL_RCC_SPI1_CLK_ENABLE();
+    /* Blue Pill LED on PC13, lit when low: off at start. PC13 is limited to 2 MHz and 3 mA. */
+    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
+    GPIO_InitTypeDef led = { .Pin = GPIO_PIN_13, .Mode = GPIO_MODE_OUTPUT_PP, .Speed = GPIO_SPEED_FREQ_LOW };
+    HAL_GPIO_Init(GPIOC, &led);
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
     pin(GPIOB, GPIO_PIN_0, GPIO_MODE_OUTPUT_PP);
@@ -147,9 +151,12 @@ int main(void) {
     if (ready) SX127x_StartRx(&radio);
     say(ready ? "READY,2\n" : "ERROR,RADIO_INIT\n");
     char line[132]; unsigned used = 0; bool overflow = false, transmitting = false;
-    uint32_t started = 0, last_gps = 0, last_node = 0, last_status = 0, last_radio = 0;
+    uint32_t started = 0, last_gps = 0, last_node = 0, last_status = 0, last_radio = 0, led_since = 0;
+    bool led_on = false;
     while (1) {
         uint32_t now = HAL_GetTick(); int b;
+        /* The Pi repeats LED,1 every second while it sees a person: silent for 3 s (Pi or cable gone), off. */
+        if (led_on && (uint32_t)(now-led_since) > 3000) { led_on = false; HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET); }
         /* A power dip resets the RA-02 to FSK defaults (OpMode 0x04, 434 MHz) while the F103
            keeps running: no RX, and its flag register fakes TX_DONE. Re-init when LoRa bit is gone. */
         if (!transmitting && (uint32_t)(now-last_radio) >= 1000) {
@@ -167,6 +174,10 @@ int main(void) {
             if (b == '\n') {
                 line[used] = 0;
                 if (!overflow && !strcmp(line, "PING")) say(ready ? "READY,2\n" : "ERROR,RADIO_INIT\n");
+                else if (!overflow && (!strcmp(line, "LED,1") || !strcmp(line, "LED,0"))) {
+                    led_on = line[4] == '1'; led_since = now;
+                    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, led_on ? GPIO_PIN_RESET : GPIO_PIN_SET);
+                }
                 else if (!overflow && !strncmp(line, "TX,", 3) && used > 3 && used <= 123) {
                     if (!ready) say("ERROR,RADIO_INIT\n");
                     else if (transmitting) say("ERROR,BUSY\n");
