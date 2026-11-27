@@ -29,7 +29,10 @@ printf '[Manager]\nRuntimeWatchdogSec=15\nRebootWatchdogSec=2min\n' > /etc/syste
 systemctl daemon-reexec
 echo "watchdog: $(systemctl show -p RuntimeWatchdogUSec --value)"
 
-mkdir -p /var/log/journal
+mkdir -p /var/log/journal /etc/systemd/journald.conf.d
+# Raspberry Pi OS ships 40-rpi-volatile-storage.conf (Storage=volatile): the folder alone kept nothing (2026-11-27)
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\n' > /etc/systemd/journald.conf.d/90-vedc-persistent.conf
 systemd-tmpfiles --create --prefix /var/log/journal
 systemctl restart systemd-journald
+journalctl --flush
 echo "journal kept on disk; reboot for the fan curve"

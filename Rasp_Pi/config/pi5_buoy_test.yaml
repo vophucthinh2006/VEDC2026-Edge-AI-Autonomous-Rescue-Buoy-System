@@ -5,7 +5,7 @@ serial:
   stm32_port: /dev/serial/by-path/platform-xhci-hcd.0-usb-0:1:1.0-port0
 
 camera:
-  device: /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._rapoo_camera_SN0001-video-index0
+  device: /dev/v4l/by-id/usb-Generic_Web_Camera_20250708V1.000-video-index0   # as pi5_system.yaml (2026-11-27)
   scan:
     always: true
 
