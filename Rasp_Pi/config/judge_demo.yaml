@@ -9,6 +9,8 @@ demo:
   url: https://mliot-redgescue.vinh-vo28022005.workers.dev/api/demo
   flag_file: ~/demo_gps
 camera:
+  # The hall's big wooden door frame came out a person at 0.43 (2026-11-28); 0.45 sits just above it, low enough for people seen through the blurry lens.
+  confidence_threshold: 0.45
   max_target_distance_m: 10.0      # people within 10 m
   max_standing_distance_m: 10.0
   # Somebody close to the camera fills it and their box is cut by the frame: no range from it. The person
@@ -20,7 +22,8 @@ vehicle:
 follow:
   # A person 2 m off the camera drops out of the detector for a few seconds at a time: with the water's 4 s
   # the boat lost them and drove its route again, motors on, beside someone it was rescuing (2026-11-27).
-  lost_s: 15.0
+  # 15 s felt slow to the judges: 5 s, a little over the water's 4 s (2026-11-28).
+  lost_s: 5.0
 return:
   # PHAO-01's INA226 is broken: the F407 reported the pack at 0 % and the boat went home and stayed there
   # (2026-11-28). -1: the battery never sends the boat home in the judges' demo.
