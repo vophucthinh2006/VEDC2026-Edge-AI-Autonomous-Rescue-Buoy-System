@@ -7,3 +7,4 @@
 # NEVER ON THE WATER: nothing avoids anything.
 vehicle:
   lidar_avoidance: false      # modules/navigation.py: the LiDAR steers, slows and stops nothing
+  follow_keeps_speed: true    # following a person the motors run on and the rudder turns to them: no stop by them

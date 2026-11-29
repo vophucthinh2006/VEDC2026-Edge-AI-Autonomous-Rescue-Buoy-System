@@ -87,10 +87,17 @@ function putVictim(v) {
     dashArray: v.status === 'released' ? '6 4' : null, fillColor: RISKS[v.risk].color, fillOpacity: rescued ? .06 : .18 };
   const z = zones.get(v.vid);
   if (z) z.setLatLng([v.lat, v.lon]).setStyle(ring).setPopupContent(() => victimPopup(v));
-  else zones.set(v.vid, L.circle([v.lat, v.lon], ring).bindPopup(() => victimPopup(v), { className: 'pop' }).addTo(dotLayer));
+  else zones.set(v.vid, L.circle([v.lat, v.lon], ring).bindPopup(() => victimPopup(v), popOptions()).addTo(dotLayer));
   const m = dots.get(v.vid);
   if (m) m.setLatLng([v.lat, v.lon]).setStyle(style).setRadius(style.radius).setPopupContent(() => victimPopup(v));
-  else dots.set(v.vid, L.circleMarker([v.lat, v.lon], style).bindPopup(() => victimPopup(v), { className: 'pop' }).addTo(dotLayer));
+  else dots.set(v.vid, L.circleMarker([v.lat, v.lon], style).bindPopup(() => victimPopup(v), popOptions()).addTo(dotLayer));
+}
+
+// Opened below the gauges along the top of the map, never under them (the popup's title was hidden, 2026-11-28)
+function popOptions() {
+  const g = document.getElementById('gauges')?.getBoundingClientRect();
+  const top = g && g.height ? Math.max(0, g.bottom - map.getContainer().getBoundingClientRect().top) : 0;
+  return { className: 'pop', autoPanPaddingTopLeft: L.point(16, top + 12) };
 }
 
 function alertPopup(a) {

@@ -587,17 +587,20 @@ static void doc_co(const cJSON *nhom, uint8_t bit, light_cmd_t *den, int *so_den
 
 // {"rev":7,"id":"PHAO-01","loop":false,"pts":[...],"routes":[{rev,id,loop,pts},...],"lights":{"PHAO-01":1},
 //  "hold":{"PHAO-01":1},"ret":{"PHAO-02":1},"home":{"PHAO-02":[lat,lon]},"fol":{"PHAO-02":["PHAO-01",-12,0]},
-//  "claims":[[lat,lon,"PHAO-01",1],...]}   (claims: 1 có chủ, 2 đã cứu, 0 nhả cho phao khác)
+//  "claims":[[lat,lon,"PHAO-01",1],...],"claims_reset":3}   (claims: 1 có chủ, 2 đã cứu, 0 nhả cho phao khác;
+//  claims_reset: tăng mỗi lần admin bấm "Xoá hết", trạm xoá bảng phân xử của nó)
 // -> mỗi phao một lộ trình (routes; Worker cũ chỉ có một bản ở gốc) và lệnh của từng phao. False nếu một lộ
 // trình sai dạng; lệnh sai dạng thì bỏ qua từng mục.
 static bool doc_downlink(const char *body, route_downlink_t *out, light_cmd_t *den, int *so_den,
-                         cloud_claim_t *nhan, int *so_nhan) {
+                         cloud_claim_t *nhan, int *so_nhan, int *xoa_nhan) {
     cJSON *root = cJSON_Parse(body);
     if (root == NULL) return false;
     bool ok = true;
     memset(out, 0, DOWNLINK_SLOTS * sizeof(*out));
     *so_den = 0;
     *so_nhan = 0;
+    const cJSON *xoa = cJSON_GetObjectItem(root, "claims_reset");
+    *xoa_nhan = cJSON_IsNumber(xoa) ? xoa->valueint : 0;
     const cJSON *muc;
     cJSON_ArrayForEach(muc, cJSON_GetObjectItem(root, "claims")) {
         const cJSON *lat = cJSON_GetArrayItem(muc, 0), *lon = cJSON_GetArrayItem(muc, 1);
@@ -672,6 +675,7 @@ static void task_lay_lo_trinh(void *arg) {
     static route_downlink_t moi[DOWNLINK_SLOTS];      // 5 KB mỗi phao: không để trên stack của task
     static light_cmd_t den_moi[MAX_LIGHT_BUOYS];
     static cloud_claim_t nhan_moi[MAX_CLOUD_CLAIMS];
+    static int xoa_nhan_cu = -1;                     // claims_reset đã thấy; -1: chưa hỏi Worker lần nào
     tao_url_downlink(url, sizeof(url));
     char *body = malloc(DOWNLINK_BODY_MAX);
     if (body == NULL) { ESP_LOGE(TAG, "Khong du bo nho cho lo trinh"); vTaskDelete(NULL); return; }
@@ -695,11 +699,14 @@ static void task_lay_lo_trinh(void *arg) {
         int len = -1;
         esp_err_t err = esp_http_client_perform(client);
         if (err == ESP_OK && esp_http_client_get_status_code(client) == 200) len = thu.len;
-        else if (err != ESP_OK) ESP_LOGD(TAG, "[LO TRINH] loi hoi Worker qua %s: %s", duong_mang(), esp_err_to_name(err));
+        else if (err != ESP_OK) {
+            ESP_LOGD(TAG, "[LO TRINH] loi hoi Worker qua %s: %s", duong_mang(), esp_err_to_name(err));
+            esp_http_client_close(client);   // keep-alive: không đóng thì lần sau vẫn đọc kết nối đã chết, kẹt mãi
+        }
         if (len >= 0) {
             body[len] = '\0';
-            int so_den = 0, so_nhan = 0;
-            if (doc_downlink(body, moi, den_moi, &so_den, nhan_moi, &so_nhan)) {
+            int so_den = 0, so_nhan = 0, xoa_nhan = 0;
+            if (doc_downlink(body, moi, den_moi, &so_den, nhan_moi, &so_nhan, &xoa_nhan)) {
                 xSemaphoreTake(downlink_lock, portMAX_DELAY);
                 bool doi[DOWNLINK_SLOTS];
                 for (size_t k = 0; k < DOWNLINK_SLOTS; k++) {
@@ -717,6 +724,14 @@ static void task_lay_lo_trinh(void *arg) {
                 light_count = so_den;
                 // Lời của cloud về từng người (admin bấm Đã cứu / Nhả); phao bị gọi về bờ thì nhả người của nó
                 uint32_t bay_gio = now_ms();
+                // Admin bấm "Xoá hết": số mới thì xoá cả bảng của trạm (lần đầu sau khi bật chỉ ghi nhớ số)
+                if (xoa_nhan != xoa_nhan_cu) {
+                    if (xoa_nhan_cu >= 0) {
+                        Claims_Init(&claims);
+                        ESP_LOGW(TAG, "[NHAN] admin xoa het nguoi: trang thai nhan nan nhan cua tram da xoa");
+                    }
+                    xoa_nhan_cu = xoa_nhan;
+                }
                 for (int i = 0; i < so_nhan; i++)
                     Claims_Set(&claims, nhan_moi[i].lat, nhan_moi[i].lon, nhan_moi[i].owner, (claim_status_t)nhan_moi[i].status, bay_gio);
                 for (int i = 0; i < so_den; i++)
@@ -771,6 +786,7 @@ static void task_gui_cloud(void *arg) {
                 }
             } else {
                 ESP_LOGW(TAG, "Gui cloud qua %s loi: %s (lan %d/%d)", duong_mang(), esp_err_to_name(err), lan, CLOUD_MAX_TRIES);
+                esp_http_client_close(client);   // như task_lay_lo_trinh
             }
             if (!ok) vTaskDelay(pdMS_TO_TICKS(2000));
         }

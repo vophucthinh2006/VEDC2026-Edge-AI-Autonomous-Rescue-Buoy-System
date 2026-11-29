@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 from modules.demo_switch import DemoSwitch
-from modules.mission import FOLLOW, HOME_HOLD, IDLE, PATROL, RETURN, Mission
+from dataclasses import replace
+
+from modules.mission import FOLLOW, HOME_HOLD, IDLE, PATROL, RETURN, Mission, Reporter
 from modules.state_store import CRITICAL, HIGH, MEDIUM, SAFE, GpsState, HumanTarget, ImuState, LinkState, Snapshot, SysState
 from modules.waypoints import Route
 from utils.geometry import haversine_m, offset_latlon
@@ -463,6 +465,35 @@ class ReportTest(unittest.TestCase):
         reports = self.reports((1.0, 1.8, 2.6), shore_ok=False, home=HOME, people=[(45.0, 5.0, CRITICAL)])
         self.assertEqual(self.mission.state, RETURN)
         self.assertEqual([(r.why, r.risk) for r in reports], [("found", CRITICAL)])
+
+
+class AssumedPositionReportTest(unittest.TestCase):
+    """The judges' demo: the boat placed at the assumed position never moves, so a person told once is told again
+    (not counted) every forget_s, or the shore's "Xoá hết" lost them for good (2026-11-27)."""
+
+    def setUp(self):
+        self.reporter = Reporter(3, 2.5, forget_s=60.0)
+
+    def seen(self, t, assumed=BOAT):
+        return self.reporter.observe(replace(snap(t, people=[(0.0, 2.2, HIGH)], fix=0), assumed_position=assumed), t)
+
+    def whys(self, times, **kwargs):
+        return [r.why for t in times for r in self.seen(t, **kwargs)]
+
+    def test_still_in_view_they_are_told_again_every_forget_s(self):
+        self.assertEqual(self.whys([i * 0.8 for i in range(4)]), ["found"])
+        self.assertEqual(self.whys([30 + i * 0.8 for i in range(40)]), [])      # kept in view, inside forget_s: quiet
+        self.assertEqual(self.whys([62 + i * 0.8 for i in range(4)]), ["again"])
+
+    def test_back_in_view_after_a_while_they_are_told_again_not_found(self):
+        self.assertEqual(self.whys([0.0, 0.8, 1.6]), ["found"])
+        self.assertEqual(self.whys([20.0, 20.8, 21.6]), [])                    # out of view briefly: no new report
+        self.assertEqual(self.whys([90.0, 90.8, 91.6]), ["again"])
+
+    def test_with_a_real_fix_a_person_is_told_once(self):
+        whys = [r.why for t in [i * 0.8 for i in range(4)] + [70 + i * 0.8 for i in range(4)]
+                for r in self.reporter.observe(snap(t, people=[(0.0, 2.2, HIGH)]), t)]
+        self.assertEqual(whys, ["found"])
 
 
 if __name__ == "__main__":

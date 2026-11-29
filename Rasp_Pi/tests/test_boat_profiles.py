@@ -64,9 +64,10 @@ class StandDemoTest(unittest.TestCase):
         return self.safety.check(snap, self.navigator.plan(snap))
 
     def test_only_the_obstacle_avoidance_differs_from_the_water(self):
-        stand = {**self.config, "vehicle": {k: v for k, v in self.config["vehicle"].items() if k != "lidar_avoidance"}}
+        stand = {**self.config, "vehicle": {k: v for k, v in self.config["vehicle"].items() if k not in ("lidar_avoidance", "follow_keeps_speed")}}
         self.assertEqual(stand, self.water)
         self.assertFalse(self.config["vehicle"]["lidar_avoidance"])
+        self.assertTrue(self.config["vehicle"]["follow_keeps_speed"])
         self.assertTrue(self.water["vehicle"].get("lidar_avoidance", True))
 
     def test_the_route_runs_whatever_the_lidar_sees(self):
@@ -83,8 +84,11 @@ class StandDemoTest(unittest.TestCase):
         self.assertAlmostEqual(command.heading_deg, 65.0)
         # The bow 2 m off the person, as on the water: a range of 2.25 m from the LiDAR and camera.
         self.assertAlmostEqual(self.navigator.standoff_m, 2.25)
-        self.assertEqual(self.drive((2.0, 2.2)).reason, "human_standoff")
-        self.assertEqual(self.drive((2.0, 2.8)).reason, "approach_human")
+        # ... but on the stand the motors run on next to them, the bow still turned to them (follow_keeps_speed)
+        command = self.drive((2.0, 2.2))
+        self.assertEqual(command.reason, "approach_human")
+        self.assertGreater(command.speed_mps, 0.0)
+        self.assertAlmostEqual(command.heading_deg, 42.0)
 
     def test_the_water_holds_2_m_off_the_bow_too(self):
         from modules.navigation import BapfNavigator

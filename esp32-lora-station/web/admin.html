@@ -144,6 +144,7 @@
 
       <div id="map-tools" role="toolbar" aria-label="Công cụ bản đồ">
         <button class="tool" id="btn-fit" type="button" aria-label="Xem tất cả" title="Xem tất cả"><i class="ph ph-arrows-out" aria-hidden="true"></i></button>
+        <button class="tool" id="btn-station" type="button" aria-label="Tới trạm bờ" title="Tới trạm bờ"><i class="ph ph-broadcast" aria-hidden="true"></i></button>
         <button class="tool" id="btn-follow" type="button" aria-label="Bám theo phao đang chọn" aria-pressed="false" title="Bám theo phao đang chọn"><i class="ph ph-crosshair" aria-hidden="true"></i></button>
         <button class="tool" id="btn-demo" type="button" aria-label="GPS giả định (demo trong phòng)" aria-pressed="false" title="GPS giả định (demo trong phòng)" hidden><i class="ph ph-presentation" aria-hidden="true"></i></button>
       </div>
@@ -332,6 +333,10 @@
               <div class="f-opts">
                 <label>Khoảng cách (m)<input id="f-spacing" type="number" min="2" max="200" step="1" value="10"></label>
                 <label class="check"><input id="f-loop" type="checkbox"><span>Đi vòng</span></label>
+              </div>
+              <div class="f-opts f-angle">
+                <label>Hướng quét: <output id="f-angle-v">tự động</output><input id="f-angle" type="range" min="0" max="179" step="1" value="90"></label>
+                <label class="check"><input id="f-angle-auto" type="checkbox" checked><span>Tự động</span></label>
               </div>
               <div class="row">
                 <button class="btn" id="f-preview" type="button"><i class="ph ph-eye" aria-hidden="true"></i>Xem trước</button>

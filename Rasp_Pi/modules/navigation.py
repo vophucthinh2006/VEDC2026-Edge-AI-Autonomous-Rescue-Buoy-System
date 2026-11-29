@@ -278,6 +278,11 @@ class BapfNavigator:
             self._at_standoff = remaining <= (STANDOFF_RELEASE_M if self._at_standoff else STANDOFF_ARRIVE_M)
             desired_speed = 0.0 if self._at_standoff else float(self.v["approach_speed_mps"])
             reason = "human_standoff" if desired_speed == 0 else "approach_human"
+            if self.v.get("follow_keeps_speed", False):
+                # On the stand (config/stand_demo.yaml) the boat never gets anywhere: the motors run on at the
+                # route's speed and the rudder keeps turning to the person, never a stop by them (2026-11-28).
+                self._at_standoff = False
+                desired_speed, reason = float(self.v["max_speed_mps"]), "approach_human"
             # The bow follows the camera: turn to the person first, then go to them, and keep the
             # bow on them at the stand-off. The STM32 only steers while it is given a speed, so the
             # turn is made at a creep; never once the boat is inside the stand-off.
@@ -292,6 +297,11 @@ class BapfNavigator:
             desired_heading = imu.yaw_deg
             desired_speed = float(self.v["max_speed_mps"])
             reason = "bow_no_gps"
+            if snapshot.assumed_position is not None:
+                # The judges' demo (demo.assumed_position): the rudder turns to the waypoint's bearing from the
+                # assumed place. The boat never moves from it, so it never arrives: the same waypoint for good.
+                desired_heading = bearing_deg(*snapshot.assumed_position, *goal)
+                reason = "assumed_gps"
         elif goal is not None and snapshot.goal_speed is not None:
             # In formation (modules/formation.py): the point moves with the leader and the mission sets
             # the speed that keeps the boat at its place; 0 with the leader still and the boat there.

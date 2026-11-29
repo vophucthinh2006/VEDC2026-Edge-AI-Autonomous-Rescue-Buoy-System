@@ -51,7 +51,8 @@ export function renderDetail() {
   }
   const stn = state.station;
   if (stn && stn.hasPos && b.hasPos) parts.push('cách trạm ' + fmtDist(distM(stn, b)));
-  if (b.hasPos && b.fix !== 1 && sig !== 'lost') parts.push('chưa có GPS, đang hiện vị trí cuối');
+  if (b.assumed && sig !== 'lost') parts.push('GPS giả định');
+  else if (b.hasPos && b.fix !== 1 && sig !== 'lost') parts.push('chưa có GPS, đang hiện vị trí cuối');
   if (!b.hasPos) parts.push('chưa có vị trí');
   const line = parts.join(' · ');
   $('c-line').textContent = line ? line[0].toUpperCase() + line.slice(1) : '';

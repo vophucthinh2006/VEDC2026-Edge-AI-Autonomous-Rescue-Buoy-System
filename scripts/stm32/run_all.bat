@@ -5,12 +5,12 @@ rem    1. every test of this computer (test_host.bat); stops on a failure
 rem    2. builds and flashes the STM32F407 firmware (Debug)
 rem    3. builds and flashes the shore station (ESP-IDF), its log in a window of its own
 rem    4. copies Rasp_Pi to the Pi (boat stm32 deploy)
-rem    5. (re)starts main.py on the Pi, without the viewer (it costs the model fps), as the systemd
-rem       service vedc-boat, which starts again by itself after a reboot; its output in a window of
-rem       its own
-rem    6. opens the dashboard
+rem    5. (re)starts main.py on the Pi, without the viewer (it costs the model fps) unless asked, as
+rem       the systemd service vedc-boat, which starts again by itself after a reboot; its output in a
+rem       window of its own
+rem    6. with viewer: opens the Pi's viewer in the browser (the dashboard is no longer opened)
 rem
-rem  Usage: run_all [noflash] [nostation] [notest] [sim] [stand] [pi4|pi5]
+rem  Usage: run_all [noflash] [nostation] [notest] [sim] [stand] [viewer] [pi4|pi5]
 rem    pi4, pi5  : which Pi to deploy to, when boat.local.cmd gives PI4_HOST and PI5_HOST
 rem                (boat.local.example.cmd); without it the PI variable, else pi5
 rem    noflash   : the F407 keeps its firmware (steps 2 skipped)
@@ -22,8 +22,10 @@ rem    stand     : the boat on its stand in a small room for the judges (demo_st
 rem                chain, but main.py with config\stand_demo.yaml (the LiDAR is drawn, avoids
 rem                nothing: walls and people close round the stand never stop the motors). Kept at
 rem                every boot until a run_all without it. NEVER ON THE WATER.
-rem  No viewer either way: every camera frame goes to the detector. To see the camera, run
-rem  test_camera.bat (main.py by hand with the viewer) instead.
+rem    viewer    : main.py with --viewer (port 8090), kept at every boot like stand, and its page
+rem                opened in the browser (http://<the Pi>:8090/); costs the detector a little.
+rem  Without viewer every camera frame goes to the detector; test_camera.bat runs main.py by hand
+rem  with the viewer.
 rem
 rem  Then: draw a route on the dashboard and press "Gui toi phao": the boat runs it. An empty
 rem  route stops it. The lights are the two switches of the boat's card (admin).
@@ -35,23 +37,26 @@ for %%A in (%*) do (
     if /I "%%~A"=="pi5" set "PI=pi5"
 )
 call "%~dp0_env.cmd"
-set "NOFLASH=" & set "NOSTATION=" & set "NOTEST=" & set "SIM=" & set "STAND="
+set "NOFLASH=" & set "NOSTATION=" & set "NOTEST=" & set "SIM=" & set "STAND=" & set "VIEWER="
 for %%A in (%*) do (
     if /I "%%~A"=="noflash" set "NOFLASH=1"
     if /I "%%~A"=="nostation" set "NOSTATION=1"
     if /I "%%~A"=="notest" set "NOTEST=1"
     if /I "%%~A"=="sim" set "SIM=1"
     if /I "%%~A"=="stand" set "STAND=1"
+    if /I "%%~A"=="viewer" set "VIEWER=1"
+    if /I "%%~A"=="--viewer" set "VIEWER=1"
 )
 rem What the service gives run.sh (Rasp_Pi\tools\install_service.sh; none: no viewer)
 set "SVC_ARGS="
 if defined STAND (
-    set "SVC_ARGS=--overlay config/stand_demo.yaml"
+    set "SVC_ARGS=--overlay config/stand_demo.yaml --overlay config/judge_demo.yaml"
     echo.
     echo   STAND DEMO: obstacle avoidance OFF. Never on the water.
     echo   Hands off the propellers once a route is sent; the front ESC is water-cooled.
     echo.
 )
+if defined VIEWER set "SVC_ARGS=%SVC_ARGS% --viewer"
 
 if not defined NOTEST (
     echo ===== 1. tests on this computer
@@ -95,9 +100,15 @@ rem a failure only leaves the boat without manual control. Pair a phone once: se
 ssh %PI_HOST% "cd %PI_DIR% && bash tools/setup_bluetooth.sh" || echo [RUN_ALL] Bluetooth setup failed: no manual control from the phone
 ssh %PI_HOST% "cd %PI_DIR% && bash tools/install_service.sh --restart %SVC_ARGS%" || goto :fail
 start "Pi main.py" cmd /k ssh -t %PI_HOST% "journalctl -u vedc-boat -f -n 40 -o cat"
-ping -n 10 127.0.0.1 >nul
-echo ===== 6. dashboard
-start "" "%CLOUD_URL%/"
+rem The Pi's address for the browser: its first IP (pi5.local resolves only now and then on Windows),
+rem else PI_HOST without the user (thinh@pi5.local -> pi5.local)
+set "PI_ADDR=%PI_HOST:*@=%"
+if defined VIEWER for /f "tokens=1" %%I in ('ssh %PI_HOST% hostname -I') do set "PI_ADDR=%%I"
+if defined VIEWER (
+    ping -n 10 127.0.0.1 >nul
+    echo ===== 6. the Pi's viewer
+    start "" "http://%PI_ADDR%:8090/"
+)
 
 :ok
 echo.

@@ -48,9 +48,22 @@ def victim(buoy_id, seq, pos, confidence, count, risk=2):
     # Default 2 = high, the F407 default when its Pi sends no risk: not a drowning assessment.
     return f"ev={buoy_id},{seq},V,{lat:.6f},{lon:.6f},{risk},{confidence:.2f},{count}"
 
-def beacon(buoy_id, seq, pos, count):
+def beacon(buoy_id, seq, pos, count, route=None, searching=False):
+    """route: (rev, count) the station sent; reported as w=rev:have:pi so it stops sending it again. pi is 1: this
+    Pi is the computer on the buoy and holds it (the Worker marks the route delivered on 1 only).
+    searching: on its task, mode A, so the dashboard shows it on patrol rather than waiting for a route."""
     location = f"{pos[0]:.6f},{pos[1]:.6f}" if pos else "NO_FIX"
-    return f"id={buoy_id},{location},r=0,p=0,y=0,t=-1,m=S,i=0,c=0,q={seq},v={count}"
+    held = f",w={route[0]}:{route[1]}:1" if route else ""
+    return f"id={buoy_id},{location},r=0,p=0,y=0,t=-1,m={'A' if searching else 'S'},i=0,c=0,q={seq},v={count}{held}"
+
+def route(frame, buoy_id):
+    """(rev, count) of the station's RTE,<id>,<rev>,<first>,<count>,<loop>,lat,lon...*CS for this buoy
+    (esp32-lora-station/main/route_downlink.c). Count 0: the admin took the route away."""
+    f = checked_body(frame).split(",")
+    if len(f) < 6 or f[:2] != ["RTE", buoy_id]: raise ValueError("not our RTE")
+    rev, count = int(f[2]), int(f[4])
+    if not 1 <= rev <= 65535 or not 0 <= count <= 300: raise ValueError("RTE range")
+    return rev, count
 
 def diag(buoy_id, fps):
     """The F407's diagnostics frame (STM32F4/App/diag_frame.h) for a buoy that stands still: no IMU, no motors.

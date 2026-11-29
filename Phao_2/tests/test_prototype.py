@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"pi4"))
-from protocol import ack, NMEA, Claims, Relay, beacon, distance
+from protocol import ack, NMEA, Claims, Relay, beacon, distance, route
 from main import Engine
 
 def checksum(body):
@@ -17,6 +17,7 @@ def checksum(body):
 def config():
     c = json.loads((ROOT/"pi4/config.example.json").read_text())
     c["demo_target"] = [10.8835, 106.7961]
+    c["wait_for_task"] = False   # the tests below search at once; test_waits_for_a_task turns it on
     return c
 
 class PrototypeTests(unittest.TestCase):
@@ -161,6 +162,30 @@ class PrototypeTests(unittest.TestCase):
         self.assertEqual(e.next_frame(1),("id=PHAO-01,NO_FIX","relay"))
 
     def test_radio_frame_size(self):
-        self.assertLessEqual(len(beacon("PHAO-02",4294967295,(-89.999999,-179.999999),65535)),120)
+        self.assertLessEqual(len(beacon("PHAO-02",4294967295,(-89.999999,-179.999999),65535,(65535,300))),120)
+
+    def test_route_frame(self):
+        frame = checksum("RTE,PHAO-02,38,0,1,0,10.879300,106.806400")
+        self.assertEqual(route(frame,"PHAO-02"), (38,1))
+        self.assertEqual(route(checksum("RTE,PHAO-02,39,0,0,0"),"PHAO-02"), (39,0))   # route taken away
+        for bad in (frame[:-2]+"00", frame.replace("PHAO-02","PHAO-01")):
+            with self.assertRaises(ValueError): route(bad,"PHAO-02")
+        # Reported back as w=rev:have:pi (esp32-lora-station/main/lora_payload.c), so the station stops resending it
+        self.assertTrue(beacon("PHAO-02",1,None,0,(38,1)).endswith(",w=38:1:1"))   # pi 1: the Worker marks it delivered
+        self.assertIn(",m=A,", beacon("PHAO-02",1,None,0,(38,1),True))           # on its task: patrol on the dashboard
+        self.assertIn(",m=S,", beacon("PHAO-02",1,None,0))
+        self.assertNotIn("w=", beacon("PHAO-02",1,None,0))
+
+    def test_waits_for_a_task(self):
+        c=config(); c["wait_for_task"]=True
+        events=[]; e=Engine(c,lambda ev,**k: events.append((ev,k)))
+        e.detected(.8,1); self.assertIsNone(e.pending)   # no route from the dashboard yet
+        e.receive(checksum("RTE,PHAO-01,5,0,1,0,10.0,106.0"),2); self.assertFalse(e.active)   # another buoy's
+        e.receive(checksum("RTE,PHAO-02,38,0,1,0,10.879300,106.806400"),3)
+        self.assertIn(("TASK",{"on":True,"rev":38,"points":1}),events)
+        e.detected(.8,4); self.assertIsNotNone(e.pending)
+        e.receive(checksum("RTE,PHAO-02,39,0,0,0"),5)   # "bỏ lộ trình" on the dashboard
+        self.assertFalse(e.active); self.assertIsNone(e.pending); self.assertEqual(e.state,"NO_TASK")
+        e.next_beacon=0; self.assertIn(",w=39:0:1,", e.next_frame(6)[0] + ",")
 
 if __name__ == "__main__": unittest.main()

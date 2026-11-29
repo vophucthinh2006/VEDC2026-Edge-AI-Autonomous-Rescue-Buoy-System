@@ -28,7 +28,7 @@ class Pi5LauncherTest(unittest.TestCase):
         for name in ("pi5_system", "pi5_buoy_test"):
             config = load_config(HERE / "config/settings.yaml", [HERE / "config/boat_stm32.yaml", HERE / f"config/{name}.yaml"])
             self.assertIn("by-path", config["serial"]["stm32_port"])
-            self.assertIn("rapoo", str(config["camera"]["device"]))
+            self.assertIn("/dev/v4l/by-id/", str(config["camera"]["device"]))   # by id: /dev/videoN moves with the plugging order
             self.assertIn("model_path", config["camera"])   # settings.yaml's camera block survives the overlay
 
 

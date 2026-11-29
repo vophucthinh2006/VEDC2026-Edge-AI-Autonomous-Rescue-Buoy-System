@@ -5,7 +5,7 @@
 //   - battery % (beacon) with volts (INA226, diagnostics frame; the current is not shown, the shunt reading is not trusted), LoRa bars and the distance to the station
 // Also the status pill in the top bar, the station's satellites, and the picked-buoy control at the bottom.
 import { state, buoyStatus, STATUS, signalOf, SIGNAL, batteryOf, speedOf, attitudeAgeSec, ATTITUDE_STALE_SEC,
-  isStale, DIAG_STALE_SEC } from '../state.js';
+  isStale, DIAG_STALE_SEC, isStationary } from '../state.js';
 import { distM, compassWord } from '../util/geo.js';
 import { fmtAgo } from '../util/format.js';
 import { aiState } from './health.js';
@@ -82,7 +82,8 @@ function renderAi(id, b) {
 
 // ---- the buoy ----------------------------------------------------------------------------------
 function renderAttitude(b) {
-  const has = b.hasAttitude === true;
+  const none = isStationary(b);   // no IMU fitted: its zeros are not a reading
+  const has = b.hasAttitude === true && !none;
   const old = has && attitudeAgeSec(b) > ATTITUDE_STALE_SEC;
   for (const id of ['g-roll', 'g-pitch', 'g-head']) {
     const c = $(id);
@@ -92,7 +93,7 @@ function renderAttitude(b) {
   if (!has) {
     for (const id of ['gl-v', 'gp-v', 'gh-word', 'gh-pi-word']) text($(id), '--');
     for (const id of ['gh-deg', 'gh-pi-deg']) text($(id), '');
-    text($('gh-off').lastElementChild, 'Chưa có dữ liệu IMU');
+    text($('gh-off').lastElementChild, none ? 'Phao đứng yên, không lắp IMU' : 'Chưa có dữ liệu IMU');
     for (const id of ['g-roll', 'g-pitch', 'g-head']) tone($(id), 'idle');
     $('g-head').dataset.want = 'false';
     return;

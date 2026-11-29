@@ -86,8 +86,9 @@ vehicle:
   imu_stale_s: 0.30
   gps_stale_s: 2.0
   # AUTO waits until the BNO055's compass reports this calibration (0..3); it starts at 0 after every
-  # power-up and climbs once the boat is turned about. 0 turns the wait off.
-  min_mag_calib: 2
+  # power-up and climbs once the boat is turned about. 0: no wait (off since 2026-11-27, the user's call;
+  # 2 holds AUTO with compass_calibrating until the boat has been turned about).
+  min_mag_calib: 0
   # The compass's bias learned from the GPS course on straight runs (modules/heading_bias.py), above
   # min_speed_mps with a 3D fix, after straight_s without turning faster than max_rate_dps; tau_s the
   # time constant, max_deg the most it may correct. Back to 0 at each start of main.py.
@@ -143,6 +144,7 @@ camera:
     shoulder_hidden_score: 0.2
     head_score: 0.3
   detection_hold_s: 0.40
+  follow_switch_s: 1.0        # the camera leaves the person followed for one at a higher risk this long
   report_cooldown_s: 10.0
   lidar_association_half_angle_deg: 8.0
   min_target_distance_m: 1.0
@@ -168,7 +170,11 @@ camera:
   standing_height_m: 1.7
   standing_score_min: 2.5
   # Camera servo (STM32 CAM packet) follows the person, positive right of the bow.
-  pan_gain: 0.25
+  # track_tau_s: how fast, in seconds and so the same at 2 or 15 frames/s; pan_lag_s: how far back a frame
+  # shows the camera's aim (exposure, USB, servo). A fixed 0.25 a frame swung the gimbal on the Pi 5 (15 fps).
+  track_tau_s: 0.5
+  pan_lag_s: 0.2
+  pan_gain: 0.25              # tools/cam_view.py only
   pan_deadband_deg: 2.0
   pan_limit_deg: 80.0
   # Pan-tilt gimbal (main.py, STM32 boat): tilt 0 level .. 60 up, positive up; the F407 clamps it too
@@ -177,7 +183,6 @@ camera:
   tilt_enabled: false         # config/boat_stm32.yaml turns it on
   tilt_limit_deg: [0, 60]
   tilt_home_deg: 10.0
-  tilt_gain: 0.25
   tilt_deadband_deg: 2.0
   roof_min_deg: 5.0
   # The smooth sweep goes out this many times a second from its own thread, whatever the detector's
@@ -372,3 +377,13 @@ logging:
   directory: logs
   # main.py: a file per run, logs/main_YYYYmmdd_HHMMSS.log, as well as the terminal; the newest kept.
   keep_runs: 30
+cloud:
+  # The WiFi fallback (modules/wifi_fallback.py): the shore station not heard over LoRa for after_s, the Pi posts
+  # its frames to the Worker itself and reads its commands from the downlink, as the station does; heard again
+  # within back_s, LoRa again. Needs id (the buoy's, as the F407 names it) and the station's ingest token in
+  # token_file (never in git). Without them it is off.
+  id: null
+  url: https://mliot-redgescue.vinh-vo28022005.workers.dev
+  token_file: ~/.vedc_ingest_token
+  after_s: 15.0
+  back_s: 5.0

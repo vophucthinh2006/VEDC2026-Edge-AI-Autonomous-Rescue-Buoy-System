@@ -6,6 +6,7 @@
 //   - trên bản đồ: lộ trình đang giao của từng phao theo màu của nó, vùng tìm kiếm, đường nối đội hình
 import { state, buoyStatus, STATUS, batteryOf, isStale } from '../state.js';
 import { log } from './timeline.js';
+import { compassWord } from '../util/geo.js';
 
 const $ = id => document.getElementById(id);
 export const PALETTE = ['#22D3EE', '#F59E0B', '#A78BFA', '#34D399', '#F472B6', '#60A5FA', '#FB923C', '#E879F9'];
@@ -178,12 +179,30 @@ export function renderFleet() {
   drawLayer();
 }
 
+// The buoy's name at the route's first point, framed in its colour, and each point (every turn of the lanes) numbered
+// in the order the buoy sails them
+function nameRoute(pts, id) {
+  const color = colorOf(id);
+  L.tooltip({ permanent: true, direction: 'top', offset: [0, -10], className: 'tip route-tip', interactive: false })
+    .setLatLng(pts[0]).setContent(id).addTo(layer).getElement()?.style.setProperty('--boat', color);
+  // The numbers only while the points stand apart on the screen: zoomed out they pile up into one blot
+  const px = pts.map(p => map.latLngToLayerPoint(p));
+  if (px.some((p, i) => i && p.distanceTo(px[i - 1]) < 22)) return;
+  pts.forEach((pt, i) => L.marker(pt, {
+    icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<span class="route-wp" style="--boat:${color}">${i + 1}</span>` }),
+    interactive: false, keyboard: false,
+  }).addTo(layer));
+}
+
 function drawLayer() {
+  // Also with no area drawn: the button then takes back the routes still given to the buoys (clearRoutes)
+  $('f-area-clear').disabled = !fleet.area.length && !assigned().length;
   layer.clearLayers();
   // Lộ trình đang giao của từng phao, theo màu của nó
   for (const [id, r] of fleet.routes) {
     if (!r.pts?.length || !state.buoys.has(id)) continue;
     L.polyline(r.pts, { color: colorOf(id), weight: 3, opacity: .8, dashArray: r.delivered ? null : '8 6', interactive: false }).addTo(layer);
+    nameRoute(r.pts, id);
   }
   // Đội hình: đường mảnh từ phao dẫn đầu tới các phao theo
   const f = fleet.formation, lead = f && state.buoys.get(f.leader);
@@ -196,14 +215,15 @@ function drawLayer() {
   // Xem trước kế hoạch
   // Xem trước kế hoạch: đậm, trên một quầng tối, để thấy rõ trên bản đồ sáng lẫn tối
   const p = fleet.preview;
-  const preview = (pts, color) => {
+  const preview = (pts, color, id) => {
     L.polyline(pts, { color: '#020617', weight: 7, opacity: .45, interactive: false }).addTo(layer);
     L.polyline(pts, { color, weight: 4, opacity: .95, interactive: false }).addTo(layer);
+    if (pts.length) nameRoute(pts, id);
   };
   if (p?.mode === 'sectors') {
-    for (const r of p.routes) preview(r.pts, colorOf(r.id));
+    for (const r of p.routes) preview(r.pts, colorOf(r.id), r.id);
   } else if (p?.mode === 'formation' && p.route?.length) {
-    preview(p.route, colorOf(p.leader));
+    preview(p.route, colorOf(p.leader), p.leader);
   }
   drawArea();
 }
@@ -225,22 +245,45 @@ function renderPlanForm() {
   $('f-preview').disabled = !ready;
   $('f-send').disabled = !ready;
   $('f-area-undo').disabled = !fleet.area.length;
-  $('f-area-clear').disabled = !fleet.area.length;
   $('f-hint').textContent = fleet.area.length < 3
     ? 'Chạm lên bản đồ để vẽ vùng tìm kiếm (ít nhất 3 góc).'
     : `${ids.length} phao: ${ids.join(', ')}`;
 }
 
+// The lanes' compass direction from the slider, or null: the Worker picks it (src/fleetplan.js sweepAngle)
+const sweepAngle = () => ($('f-angle-auto').checked ? null : Number($('f-angle').value));
+let replanTimer = null;
+function onAngle() {
+  const a = sweepAngle();
+  $('f-angle-v').textContent = a === null ? 'tự động' : `${a}° (${compassWord(a)})`;
+  // A preview on the map turns with the slider
+  clearTimeout(replanTimer);
+  if (fleet.preview && !$('f-preview').disabled) replanTimer = setTimeout(() => plan(true), 250);
+}
+
 function planBody(dry) {
   const mode = document.querySelector('input[name="f-mode"]:checked')?.value || 'sectors';
   return { mode, poly: fleet.area, ids: planIds(), spacing: Number($('f-spacing').value) || 10, shape: $('f-shape').value,
-    leader: $('f-leader').value, loop: $('f-loop').checked, dry };
+    leader: $('f-leader').value, loop: $('f-loop').checked, angle: sweepAngle(), dry };
 }
 
 async function post(path, body) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
   if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'Phiên hết hạn hoặc không có quyền' : 'Máy chủ từ chối lệnh');
   return res.json();
+}
+
+// The routes the buoys were given stay on the map after the area is cleared: offer to take them back too
+const assigned = () => [...fleet.routes].filter(([id, r]) => r.n && state.buoys.has(id)).map(([id]) => id);
+async function clearRoutes() {
+  const ids = assigned();
+  if (!ids.length || !confirm(`Bỏ luôn lộ trình đang giao cho ${ids.join(', ')}? Các phao sẽ đứng yên chờ lệnh mới.`)) return;
+  if (ctx.mock) { for (const id of ids) window.mockServer?.sendRoute?.(id, 0, false); return; }
+  try {
+    for (const id of ids) onFleetDownlink(await post('/api/mission/send', { id, clear: true }));
+    ctx.toast(`Đã yêu cầu ${ids.join(', ')} bỏ lộ trình`, 'info');
+    log('route', `Bỏ lộ trình cả đội: ${ids.join(', ')}`);
+  } catch (e) { ctx.toast(e.message || 'Mất kết nối'); }
 }
 
 export async function sendReturn(id, ret) {
@@ -301,6 +344,7 @@ export const formationRole = id => {
 export function initFleet(m, c) {
   map = m; ctx = c;
   layer.addTo(map); areaLayer.addTo(map);
+  map.on('zoomend', drawLayer);   // the waypoint numbers come and go with the zoom (nameRoute)
   window.addEventListener('themechange', drawArea);
   map.on('mousemove', e => {
     if (document.body.dataset.mode !== 'fleet' || !fleet.area.length) return;
@@ -314,9 +358,11 @@ export function initFleet(m, c) {
     renderPlanForm(); drawLayer();
   });
   $('f-area-undo').addEventListener('click', () => { fleet.area.pop(); fleet.preview = null; renderPlanForm(); drawLayer(); });
-  $('f-area-clear').addEventListener('click', () => { fleet.area = []; fleet.preview = null; renderPlanForm(); drawLayer(); });
+  $('f-area-clear').addEventListener('click', () => { fleet.area = []; fleet.preview = null; renderPlanForm(); drawLayer(); clearRoutes(); });
   for (const r of document.querySelectorAll('input[name="f-mode"]')) r.addEventListener('change', () => { fleet.preview = null; renderPlanForm(); drawLayer(); });
   $('f-preview').addEventListener('click', () => plan(true));
+  $('f-angle').addEventListener('input', () => { $('f-angle-auto').checked = false; onAngle(); });
+  $('f-angle-auto').addEventListener('change', onAngle);
   $('f-send').addEventListener('click', () => plan(false));
   $('f-hold-all').addEventListener('click', () => fleetCommand('hold'));
   $('f-resume-all').addEventListener('click', () => fleetCommand('resume'));

@@ -3,10 +3,28 @@
 # No GPS in the room: people are placed from this position. Nothing is steered by it, and the F407's own
 # frames still say NO_FIX. The dashboard shows it as assumed (web/js/features/demo.js): the same numbers there.
 demo:
-  assumed_position: [10.879264, 106.806386]   # used without a real fix ...
+  # Hội trường K, Đà Nẵng, where the judges see it (OpenStreetMap way 998376350, 2026-11-27)
+  assumed_position: [15.974963, 108.251469]   # used without a real fix ...
   # ... and even with one while the dashboard's button is on, or this file exists (modules/demo_switch.py)
   url: https://mliot-redgescue.vinh-vo28022005.workers.dev/api/demo
   flag_file: ~/demo_gps
 camera:
+  # The hall's big wooden door frame came out a person at 0.43 (2026-11-28); 0.45 sits just above it, low enough for people seen through the blurry lens.
+  confidence_threshold: 0.45
   max_target_distance_m: 10.0      # people within 10 m
   max_standing_distance_m: 10.0
+  # Somebody close to the camera fills it and their box is cut by the frame: no range from it. The person
+  # followed is then held at the stand-off (modules/ai_vision.py), so the boat stops by them.
+  cropped_is_standoff: true
+vehicle:
+  # On the stand the bow cannot turn: off the bow, the creep to face the person would never end.
+  face_tolerance_deg: 180
+follow:
+  # A person 2 m off the camera drops out of the detector for a few seconds at a time: with the water's 4 s
+  # the boat lost them and drove its route again, motors on, beside someone it was rescuing (2026-11-27).
+  # 15 s felt slow to the judges: 5 s, a little over the water's 4 s (2026-11-28).
+  lost_s: 5.0
+return:
+  # PHAO-01's INA226 is broken: the F407 reported the pack at 0 % and the boat went home and stayed there
+  # (2026-11-28). -1: the battery never sends the boat home in the judges' demo.
+  battery_low_pct: -1

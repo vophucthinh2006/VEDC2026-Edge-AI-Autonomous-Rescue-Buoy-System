@@ -28,6 +28,9 @@ Số liệu cả 58 lần chạy: `so_lieu_cac_lan_chay.json` (trường `round`
 | `03_vatcan_chia_vung`, `04_vatcan_doi_hinh` | Có vật cản, không có người |
 | `05_hoanchinh_chia_vung`, `06_hoanchinh_doi_hinh` | Mô phỏng hoàn chỉnh: vật cản + 8 người |
 | `tren_xuong_*` | Camera Gazebo nhìn thẳng xuống, đầu, giữa và cuối lần chạy hoàn chỉnh |
+| `video_05_hoanchinh_chia_vung`, `video_06_hoanchinh_doi_hinh` | Hoàn chỉnh: hai lần chạy làm video 2×2 (`vung_cuu_ho_2x2_chia_vung_doi_hinh.mp4`; WSL `~/vedc_sim/slides_video/{zone_split,formation2}`), vẽ bằng `fleet_compare.py plot --bg` |
+| `web_lo_trinh_demo_2x2{,_1920}.jpg` | Cho slide: trang admin giao lộ trình (chia vùng, đội hình) và chế độ GPS giả định (phao đầu nhận cứu, phao sau đi tiếp); chụp trên Worker tại máy, ba phao beacon giả, không có bản đồ nền (máy không ra Internet). Ảnh đơn: `web_giao_lo_trinh_*`, `web_gps_gia_dinh_*` |
+| `tong_hop_2x2{,_1920}.jpg` | Cho slide: chia vùng / đội hình × nước trống (lần tốt nhất `v3_01`, `v5_02`) / hoàn chỉnh (lần chạy làm video `video_05`, `video_06`), bản gốc 2648 px và bản 1920 px |
 | `web_admin_*`, `gazebo_gui_*` | Ảnh tĩnh của web admin và cửa sổ Gazebo |
 
 Trên hình đường đi: mỗi màu là một PHAO, chấm tròn là chỗ xuất phát, mũi tên chỉ hướng đi (30 s một mũi). Nét chấm

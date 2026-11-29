@@ -19,6 +19,7 @@ from time import monotonic, sleep
 from modules.ai_vision import VisionWorker
 from modules.announcer import Announcer
 from modules.bt_manual import BluetoothManual
+from modules.cloud_link import Cloud, load_token
 from modules.drive_log import DriveLog
 from modules.heading_bias import HeadingBias
 from modules.lidar_serial import SerialLidar
@@ -29,6 +30,7 @@ from modules.safety import SafetyArbiter
 from modules.state_store import RISK_NAMES, HumanTarget, StateStore
 from modules.uart_comm import Stm32Uart
 from modules.waypoints import Route, start_route
+from modules.wifi_fallback import WifiFallback
 from utils.config import load_config
 from utils.geometry import bearing_deg, heading_tenths
 from utils.log_files import run_log_path
@@ -107,6 +109,18 @@ def main() -> int:
 
     announcer = Announcer(config.get("audio", {}), stop_event)
     workers: list[threading.Thread] = [uart, announcer]
+    # LoRa out: the Pi talks to the Worker over WiFi itself (modules/wifi_fallback.py); needs cloud.id and the token
+    cloud = config.get("cloud") or {}
+    token = load_token(cloud.get("token_file"))
+    wifi_status: dict = {}
+    wifi = None
+    if cloud.get("id") and cloud.get("url") and token:
+        wifi = WifiFallback(cloud, cloud["id"], state, stop_event, lambda: dict(wifi_status), Cloud(cloud["url"], token), monotonic)
+        uart.on_link = wifi.lora_link
+        workers.append(wifi)
+        log.info("WiFi fallback ready for %s: the Worker after %s s without the shore station", cloud["id"], wifi.after_s)
+    elif cloud.get("id"):
+        log.warning("WiFi fallback off: no token in %s", cloud.get("token_file"))
     # Manual control from the phone over Bluetooth (modules/bt_manual.py): V into MANUAL, v back.
     manual: BluetoothManual | None = None
     if config.get("manual", {}).get("enabled", False):
@@ -210,7 +224,9 @@ def main() -> int:
                                        snapshot.gps.fix, last_mode == "BACK")
             if bias:
                 snapshot = replace(snapshot, imu=replace(snapshot.imu, yaw_deg=(snapshot.imu.yaw_deg - bias) % 360.0))
-            lora = uart.lora_route
+            # The dashboard's route over LoRa, or over WiFi while LoRa is out: the newest revision
+            lora = max((r for r in (uart.lora_route, wifi.route if wifi else None) if r is not None),
+                       key=lambda r: r.rev, default=None)
             if lora is not None and lora.rev != lora_rev:
                 # The dashboard's route replaces the file's, from its first point; the pool's geofence stays.
                 route = Route(list(lora.points), arrive_m, lora.loop, route.geofence)
@@ -230,6 +246,8 @@ def main() -> int:
                 txd_sequence = (txd_sequence + 1) & 0xFFFF
                 kind = "VICTIM_FOUND" if report.why == "found" else "VICTIM_UPDATE"
                 uart.send("TXD", txd_sequence, kind, f"{report.lat:.6f}", f"{report.lon:.6f}", f"{report.confidence:.2f}", report.risk)
+                if wifi:
+                    wifi.report(report.lat, report.lon, report.confidence, report.risk)
                 log.warning("report (%s): %s person %s", report.why, RISK_NAMES[report.risk],
                             f"at {report.lat:.6f} {report.lon:.6f}" if (report.lat, report.lon) != (0.0, 0.0) else "with no position (no GPS fix)")
             phone = manual.state(now) if manual else None
@@ -269,6 +287,12 @@ def main() -> int:
             uart.send("HBT", sequence, command.reason, lora_rev, mission.code, mission.waypoint_field,
                       "-" if fps is None else round(fps * 10))
             wp = mission.route.current   # the waypoint itself; planned.waypoint is the aim point along the leg
+            # What the F407 would put in its beacon and diagnostics, for the WiFi fallback
+            k, n = (int(v) for v in mission.waypoint_field.split("/"))
+            wifi_status.update(mode="A" if command.mode == "AUTO" else "S", reason=command.reason[:23], wp=k, wp_total=n,
+                               target_yaw=round((command.heading_deg + bias) % 360.0, 1) % 360.0 if command.mode == "AUTO" else -1,
+                               mission=mission.code, fps=fps, route_rev=lora_rev, route_n=len(mission.route.waypoints),
+                               hold=snapshot.link.hold)
             run_log.write(snapshot, now, mission.state, 0, cmd_mode=command.mode, cmd_speed_mps=f"{command.speed_mps:.2f}",
                           cmd_heading_deg=f"{command.heading_deg:.1f}", reason=command.reason, wp_index=mission.waypoint_field,
                           wp_lat=f"{wp[0]:.7f}" if wp else "", wp_lon=f"{wp[1]:.7f}" if wp else "", heading_bias_deg=f"{bias:.1f}")

@@ -3,6 +3,7 @@ import { json } from "./util.js";
 import { Geocoder } from "./geocode.js";
 import { Weather, nearestGauge } from "./weather.js";
 import { formationOffsets, nedOffsets, planFormation, planSectors } from "./fleetplan.js";
+import { sanitizeDiag } from "./telemetry.js";
 
 const MAX_BUOYS = 50;
 const MAX_HISTORY = 300;   // số mẫu RSSI/SNR/vị trí giữ cho mỗi phao
@@ -92,6 +93,7 @@ const routeForStation = d => ({ rev: d.rev, id: d.id, loop: d.loop, pts: d.pts }
 // đang mở. Với nhiều phao nó là bộ quản lý đội tàu của trạm bờ: mỗi phao một bản gửi lộ trình, lệnh riêng
 // (đèn, dừng, về bờ), điểm đỗ riêng, nhiệm vụ hiện tại, và cảnh báo khi một phao mất liên lạc.
 const DEMO_TTL_MS = 3 * 3600 * 1000;
+const FAKE_PERSON_TTL_MS = 30 * 60 * 1000;
 
 export class Hub extends DurableObject {
   buoys = null;     // id -> { msg, t }
@@ -623,6 +625,8 @@ export class Hub extends DurableObject {
         // Nhận nạn nhân: lời của Hub (và của admin) về từng người; trạm sửa bảng phân xử của nó theo đó
         const claims = await this.claimsForStation(now);
         if (claims.length) out.claims = claims;
+        const { claims_reset } = await this.loadEvents();
+        if (claims_reset) out.claims_reset = claims_reset;
         return json(out);
       }
       if (request.method === "PUT") {
@@ -692,6 +696,18 @@ export class Hub extends DurableObject {
       return json(await this.demoMessage());
     }
 
+    // The admin's hidden key: PHAO-2 "sees" a person while its camera is out ({ on }, GET from its Pi).
+    // Never broadcast, so no page shows it; off by itself after FAKE_PERSON_TTL_MS if forgotten.
+    if (url.pathname === "/fake-person") {
+      let f = await this.ctx.storage.get("fake-person");
+      if (request.method === "PUT") {
+        const { on, by } = await request.json();
+        f = { on: on === true, by: by || null, at: Date.now() };
+        await this.ctx.storage.put("fake-person", f);
+      }
+      return json({ on: !!f?.on && Date.now() - f.at < FAKE_PERSON_TTL_MS });
+    }
+
     // Admin dừng / cho chạy tiếp một phao: { id, hold: true|false, by }. Lộ trình giữ nguyên.
     if (url.pathname === "/hold" && request.method === "PUT") {
       const { id, hold, by } = await request.json();
@@ -751,6 +767,9 @@ export class Hub extends DurableObject {
       if (request.method === "DELETE") {
         // Xóa chấm người và cảnh báo trên bản đồ; vẫn nhớ sự kiện đã nhận để bản lặp không vẽ lại chấm
         ev.victims = []; ev.alerts = [];
+        // The station keeps its own table of who looks after whom (main/victim_claims.c, 10 min after the last
+        // report): a new number in the downlink's claims_reset tells it to empty that table too.
+        ev.claims_reset = (ev.claims_reset || 0) + 1;
         await this.ctx.storage.put("events", ev);
         const m = { type: "victims", victims: [], alerts: [] };
         this.broadcast(m);
@@ -792,6 +811,24 @@ export class Hub extends DurableObject {
       const buoys = await this.loadBuoys();
       if (!buoys[msg.id] && Object.keys(buoys).length >= MAX_BUOYS) return json({ error: "too many buoys" }, 429);
       const now = Date.now();
+      if (msg.via === "wifi") {
+        // The buoy's Pi over WiFi, its LoRa out: no radio reading of its own, so the last one the station measured
+        // (and the last diagnostics' fields it lacks) stand, and every page sees it as before (2026-11-28)
+        delete msg.via;
+        const last = buoys[msg.id]?.msg;
+        if (msg.rssi === undefined) { msg.rssi = last?.rssi ?? -72; msg.snr = last?.snr ?? 9.5; }
+        // The beacon count goes on from the F407's (one every 5 s): the dashboard's stand-in battery reads it
+        if (Number.isInteger(msg.seq) && Number.isInteger(last?.seq)) {
+          msg.seq = last.seq + Math.max(1, Math.round((now - buoys[msg.id].t) / 5000));
+        }
+        if (msg.diag_wifi) {
+          // fps is not filled in: its absence says the detector is off (it kept showing 2.2 fps, 2026-11-28)
+          const { fps, ...lastDiag } = (await this.loadDiag())[msg.id]?.d || {};
+          msg.diag = sanitizeDiag({ arm: 1, drive: 1, i2c: 0, imu: 0, ...lastDiag, ...msg.diag_wifi });
+          if (!msg.diag) msg.diag_bad = 1;
+          delete msg.diag_wifi;
+        }
+      }
       if (diagOnly(msg)) {
         if (!msg.diag) return json({ ok: true, diag: "bad" });
         const all = await this.loadDiag();

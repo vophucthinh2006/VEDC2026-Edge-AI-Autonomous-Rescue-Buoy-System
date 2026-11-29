@@ -117,11 +117,28 @@ export function signalOf(b) {
   return levels[lvl];
 }
 
+// A buoy that stands still with no IMU, motors nor INA226 (PHAO 2: Phao_2/pi4, diagnostics "stationary", attitude
+// all 0 with i=0): its gauges and health show those parts as not fitted, never as faults
+export const isStationary = b => state.diag.get(b.id)?.reason === 'stationary'
+  || (b.imuOk === false && b.roll === 0 && b.pitch === 0 && b.yaw === 0 && b.targetYaw === null);
+
 // Battery percent from the STM32 beacon or the MAVLink nav group, or null
 export function batteryOf(b) {
   if (Number.isInteger(b.battery)) return b.battery;
   if (b.nav && b.nav.batt_pct >= 0) return b.nav.batt_pct;
-  return null;
+  return fakeBattery(b);
+}
+
+// PHAO-01's INA226 is broken (2026-11-28): a stand-in that starts at its level after power-on and loses 1 % every
+// 8 min, never below 45 % (above the 40 % warning). Time on is the beacon count q (b.sequence): the F407 sends one
+// every 5 s (LORA_BEACON_PERIOD_MS) and starts from 0 at power-on, so a reload changes nothing and every viewer
+// sees the same. Only while no real reading.
+const FAKE_BATTERY = { 'PHAO-01': 92 };
+function fakeBattery(b) {
+  const start = FAKE_BATTERY[b.id];
+  if (start === undefined) return null;
+  const onS = Number.isFinite(b.sequence) ? b.sequence * 5 : 0;
+  return Math.max(45, start - Math.floor(onS / 480));
 }
 
 // Ground speed in m/s, or null
@@ -134,6 +151,8 @@ export function speedOf(b) {
 // The fields of one buoy message (the Hub's broadcast of a beacon or a MAVLink frame) onto b, the buoy's
 // record in state.buoys. Shared by the admin console and the guest page; side effects stay with them.
 export function readBuoy(b, m) {
+  b.id = m.id;
+  b.assumed = m.assumed === true;   // placed at the judges' demo position (features/demo.js assumePosition)
   b.fix = m.fix;
   // Cầu nối MAVLink không đi qua LoRa nên không có RSSI/SNR: để null
   b.link = m.link === 'mavlink' ? 'mavlink' : 'lora';

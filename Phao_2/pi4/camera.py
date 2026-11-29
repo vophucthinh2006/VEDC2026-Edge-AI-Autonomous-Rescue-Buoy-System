@@ -48,6 +48,7 @@ class Camera:
         self.cfg, self.error = cfg, None
         self.latest = (0.0, 0.0, 0, None)  # time, confidence (0: nobody), risk, (bearing, distance or None)
         self.times = deque(maxlen=400)       # when each detection finished, for fps
+        self.paused = False                  # no task from the dashboard: the model rests (main.py), as PHAO-01's
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -78,6 +79,8 @@ class Camera:
             else:
                 hog = cv2.HOGDescriptor(); hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
             while not self.stop.is_set():
+                if self.paused:
+                    self.times.clear(); self.stop.wait(0.2); continue
                 frame = read()
                 if self.cfg["detector"] == "yolo_movenet":
                     score, risk, person = assess(model.detect(frame)[0])
@@ -97,7 +100,7 @@ class Camera:
                 else: cap.release()
 
     def fps(self, now):
-        return None if self.error else rate(list(self.times), now)
+        return None if self.error or self.paused else rate(list(self.times), now)
 
     def close(self):
         self.stop.set(); self.thread.join(timeout=3)

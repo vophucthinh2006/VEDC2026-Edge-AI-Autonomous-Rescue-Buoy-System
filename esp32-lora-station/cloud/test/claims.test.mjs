@@ -58,6 +58,18 @@ test("the first boat to report a person owns them; the others only add to who sa
   assert.deepEqual((await call(hub, "GET", "/downlink")).claims, [[PERSON.lat, PERSON.lon, "PHAO-02", 1]]);
 });
 
+test("clearing the people tells the station to forget its own claims too (claims_reset)", async () => {
+  const { hub } = makeHub();
+  await call(hub, "POST", "/ingest", report("PHAO-02", 1));
+  assert.equal((await call(hub, "GET", "/downlink")).claims_reset, undefined);
+  await call(hub, "DELETE", "/victims");
+  const down = await call(hub, "GET", "/downlink");
+  assert.equal(down.claims, undefined);
+  assert.equal(down.claims_reset, 1);
+  await call(hub, "DELETE", "/victims");
+  assert.equal((await call(hub, "GET", "/downlink")).claims_reset, 2);   // a new number every time
+});
+
 test("the owner's confirm button by the person rescues them and gives the boat its route back", async () => {
   const { hub, sent } = makeHub();
   await call(hub, "PUT", "/downlink", { id: "PHAO-01", pts: [[10.88, 106.79], [10.881, 106.79]] });

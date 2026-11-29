@@ -72,7 +72,10 @@ const victims = new Map();   // vid -> { lat, lon, risk, buoy, first_at, last_at
 const alerts = [];           // { type 'C' | 'T' | 'V', buoy, at, lat?, lon?, risk? }
 const changes = [];          // buoy status changes seen live: { buoy, status, at }
 const lastStatus = new Map();
-let place = store.get(PLACE_KEY);
+// The judges' venue until a viewer picks a home of their own (2026-11-28); not stored, so it can change here
+const DEFAULT_PLACE = { lat: 15.9750006, lon: 108.2523606, name: 'Trường Đại học Công nghệ Thông tin và Truyền thông '
+  + 'Việt - Hàn, 470, Đường Trần Đại Nghĩa, Phường Ngũ Hành Sơn, Thành phố Đà Nẵng, Việt Nam' };
+let place = store.get(PLACE_KEY) || DEFAULT_PLACE;
 
 // A place shared by a relative (?p=lat,lon&n=name, the "Gửi cho người nhà" button): it takes the place of the one
 // remembered here, and the link is tidied away so a reload does not undo a change made afterwards
@@ -611,17 +614,48 @@ $('place-form').addEventListener('submit', async e => {
     const results = Array.isArray(data.results) ? data.results : [];
     if (!results.length) { say('Không tìm thấy địa chỉ này. Thử thêm tên huyện hoặc tỉnh.'); return; }
     if (results.length === 1) { setPlace(results[0]); return; }
-    $('place-msg').hidden = true;
-    $('place-choices').replaceChildren(...results.map(r => {
-      const li = el('li'); const b = el('button'); b.type = 'button';
-      const [title, ...rest] = String(r.name).split(',');
-      b.append(icon('ph-map-pin'), el('span', '', title));
-      b.lastChild.append(el('small', '', rest.join(',').trim()));
-      b.addEventListener('click', () => setPlace(r));
-      li.append(b); return li;
-    }));
-    $('place-choices').hidden = false;
+    showChoices(results);
   } catch { say('Không kết nối được máy chủ. Thử lại sau.'); }
+});
+
+function showChoices(results) {
+  $('place-msg').hidden = true;
+  $('place-choices').replaceChildren(...results.map(r => {
+    const li = el('li'); const b = el('button'); b.type = 'button';
+    const [title, ...rest] = String(r.name).split(',');
+    b.append(icon('ph-map-pin'), el('span', '', title));
+    b.lastChild.append(el('small', '', rest.join(',').trim()));
+    b.addEventListener('click', () => setPlace(r));
+    li.append(b); return li;
+  }));
+  $('place-choices').hidden = !results.length;
+}
+
+// Suggestions while the address is typed, once the typing pauses: Photon (OpenStreetMap data, made for this; the
+// Nominatim behind "Xem" forbids it), asked from the viewer's own browser since it turns the Worker's shared
+// Cloudflare address away (2026-11-28). Kept to Vietnam. A late answer for older text is dropped.
+const PHOTON = 'https://photon.komoot.io/api/?';
+function photonPlaces(data) {
+  return (Array.isArray(data?.features) ? data.features : []).map(f => {
+    const p = f?.properties || {}, [lon, lat] = f?.geometry?.coordinates || [];
+    const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    const name = [...new Set([p.name, street, p.district, p.city || p.county, p.state, p.country].filter(Boolean))].join(', ');
+    return { name, lat: Number(lat), lon: Number(lon) };
+  }).filter(r => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lon));
+}
+let suggestTimer = 0, suggestFor = '';
+$('place-q').addEventListener('input', () => {
+  clearTimeout(suggestTimer);
+  const q = $('place-q').value.trim();
+  if (q.length < 3) { $('place-choices').hidden = true; return; }
+  suggestTimer = setTimeout(async () => {
+    suggestFor = q;
+    try {
+      const res = await fetch(PHOTON + new URLSearchParams({ q, limit: '5', lang: 'default', bbox: '102.1,8.2,109.6,23.4', lat: '16', lon: '107.5' }));
+      if (!res.ok || suggestFor !== q || $('place-q').value.trim() !== q) return;
+      showChoices(photonPlaces(await res.json()));
+    } catch { /* the Xem button still works */ }
+  }, 400);
 });
 
 // ================= CONNECTION =================

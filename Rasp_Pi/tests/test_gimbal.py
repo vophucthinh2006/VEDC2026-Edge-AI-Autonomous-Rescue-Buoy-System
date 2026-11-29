@@ -165,6 +165,22 @@ class GimbalVisionTest(unittest.TestCase):
         self.assertEqual(self.sent[0][1], 0.0)
         self.assertEqual(self.sent[-1][1], 30.0)
 
+    def test_following_settles_without_a_swing_at_any_frame_rate(self):
+        # A frame shows the aim of 0.2 s ago; with a step a frame the 15 fps of the Pi 5 swung past 45 deg.
+        for fps in (2, 8, 15):
+            worker = VisionWorker(CAMERA, StateStore(), threading.Event(), lambda _t: None, lambda *a: None, 2.0)
+            aims = []
+            for i in range(6 * fps):
+                now = 100.0 + i / fps
+                looked, _ = worker._looking(now - 0.2)
+                real = next((pan for at, pan in reversed(aims) if at <= now - 0.2), 0.0)
+                person = worker._person((0.4, 0.4, 0.6, 0.6), 0.9)
+                object.__setattr__(person, "bearing_cam_deg", 25.0 - real)
+                worker._track(person, looked if aims else 0.0, 10.0, now)
+                aims.append((now, worker._pan))
+            self.assertLess(max(pan for _, pan in aims), 28.0, fps)
+            self.assertTrue(all(abs(pan - 25.0) < 4.0 for at, pan in aims if at > 103.0), fps)
+
     def test_without_a_gimbal_only_the_pan_goes_out(self):
         sent = []
         worker = VisionWorker(CAMERA, StateStore(), threading.Event(), lambda _t: None, lambda *a: sent.append(a), 2.0)
@@ -195,6 +211,12 @@ class RoofStandoffTest(unittest.TestCase):
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(self._person(7.0, True)).reason, "human_standoff")
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(self._person(12.0, True)).reason, "approach_human")
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(self._person(7.0, False)).reason, "approach_human")
+
+    def test_on_the_stand_the_motors_run_on_next_to_the_person(self):
+        stand = BapfNavigator(self.vehicle | {"follow_keeps_speed": True}, self.planner)
+        command = stand.plan(self._person(1.0, False))       # inside the stand-off: would stop
+        self.assertEqual((command.mode, command.reason), ("AUTO", "approach_human"))
+        self.assertGreater(command.speed_mps, 0.0)
 
 
 if __name__ == "__main__":
