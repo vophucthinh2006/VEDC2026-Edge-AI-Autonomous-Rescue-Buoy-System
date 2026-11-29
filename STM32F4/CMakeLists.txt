@@ -69,6 +69,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     App/imu_watchdog.c
     App/i2c_bus.c
     App/diag_frame.c
+    App/ui_pages.c
+    Modules/ST7735/st7735.c
 )
 
 # Add include paths
@@ -81,6 +83,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     Modules/Buzzer
     Modules/LoRa
     Modules/INA226
+    Modules/ST7735
     App
 )
 
