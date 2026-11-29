@@ -212,6 +212,12 @@ class RoofStandoffTest(unittest.TestCase):
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(self._person(12.0, True)).reason, "approach_human")
         self.assertEqual(BapfNavigator(self.vehicle, self.planner).plan(self._person(7.0, False)).reason, "approach_human")
 
+    def test_on_the_stand_the_motors_run_on_next_to_the_person(self):
+        stand = BapfNavigator(self.vehicle | {"follow_keeps_speed": True}, self.planner)
+        command = stand.plan(self._person(1.0, False))       # inside the stand-off: would stop
+        self.assertEqual((command.mode, command.reason), ("AUTO", "approach_human"))
+        self.assertGreater(command.speed_mps, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
