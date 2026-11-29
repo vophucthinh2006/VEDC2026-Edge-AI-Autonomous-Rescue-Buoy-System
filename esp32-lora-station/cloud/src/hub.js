@@ -822,7 +822,8 @@ export class Hub extends DurableObject {
           msg.seq = last.seq + Math.max(1, Math.round((now - buoys[msg.id].t) / 5000));
         }
         if (msg.diag_wifi) {
-          const lastDiag = (await this.loadDiag())[msg.id]?.d;
+          // fps is not filled in: its absence says the detector is off (it kept showing 2.2 fps, 2026-11-28)
+          const { fps, ...lastDiag } = (await this.loadDiag())[msg.id]?.d || {};
           msg.diag = sanitizeDiag({ arm: 1, drive: 1, i2c: 0, imu: 0, ...lastDiag, ...msg.diag_wifi });
           if (!msg.diag) msg.diag_bad = 1;
           delete msg.diag_wifi;

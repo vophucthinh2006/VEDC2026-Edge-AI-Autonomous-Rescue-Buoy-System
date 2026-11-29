@@ -475,7 +475,8 @@ test("a buoy's own frames over WiFi carry the last radio reading and diagnostics
   const b = sent.find(m => m.id === "PHAO-01" && m.lat === 10.8835);
   assert.equal(b.rssi, -64); assert.equal(b.snr, 8.5); assert.equal(b.via, undefined);
   const d = sent.find(m => m.type === "diag");
-  assert.equal(d.reason, "human_standoff"); assert.equal(d.wp, 2); assert.equal(d.wp_total, 4); assert.equal(d.fps, 15);
+  assert.equal(d.reason, "human_standoff"); assert.equal(d.wp, 2); assert.equal(d.wp_total, 4);
+  assert.equal(d.fps, undefined);   // none sent: the detector is off, the last one is not carried over
   assert.equal(d.via, undefined);
   // The beacon count goes on from the last one, a step per 5 s
   await call(hub, "POST", "/ingest", { ...beacon(undefined), roll: 1, pitch: 2, yaw: 30, target_yaw: -1, mode: "S", imu_ok: 1, calib: 3, seq: 500 });
