@@ -22,7 +22,9 @@ set(CMAKE_EXECUTABLE_SUFFIX_CXX     ".elf")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 # MCU specific flags
-set(TARGET_FLAGS "-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard ")
+# Soft float: Proteus 8's CM4 model lost the task context in the ARM_CM4F port's PendSV (FPU frame),
+# so this simulation build uses no FPU and the ARM_CM3 port (see ../CMakeLists.txt). The F407 keeps hard float.
+set(TARGET_FLAGS "-mcpu=cortex-m4 -mfloat-abi=soft ")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${TARGET_FLAGS}")
 set(CMAKE_ASM_FLAGS "${CMAKE_C_FLAGS} -x assembler-with-cpp -MMD -MP")

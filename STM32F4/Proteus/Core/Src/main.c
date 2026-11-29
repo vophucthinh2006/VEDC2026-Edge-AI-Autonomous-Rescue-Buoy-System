@@ -34,6 +34,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdio.h>
+#include <reent.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -120,18 +121,29 @@ static bool sensors_fresh(uint32_t now)
   return sensors.last_read_ms != 0U && (uint32_t)(now - sensors.last_read_ms) <= SENSOR_TIMEOUT_MS;
 }
 
+/* Protocol_Send ends a line with '\n' only (what the Pi reads); Proteus' Virtual Terminal also
+   needs '\r' to start the next line at column 0. */
+static void new_terminal_line(void)
+{
+  (void)HAL_UART_Transmit(&huart2, (uint8_t *)"\r", 1U, 5U);
+}
+
 /* $IMU and $SYS in the F407's send_telemetry format (no $GPS: Proteus has no GPS model). Fields
    the simulation has no source for are fixed: not overturned, no motor fault, no E-stop, no Pi,
    disarmed, auto 1. */
 static void send_telemetry(uint16_t sequence, const sensors_t *s, bool fresh)
 {
-  char payload[128];
-  snprintf(payload, sizeof(payload), "%u,%.2f,%.2f,%.2f,%u,%u,%u", sequence, (double)s->pitch_deg, (double)s->roll_deg,
+  char imu[128], sys[128];
+  vTaskSuspendAll();   /* %f is not task safe here, see float_format_lock */
+  snprintf(imu, sizeof(imu), "%u,%.2f,%.2f,%.2f,%u,%u,%u", sequence, (double)s->pitch_deg, (double)s->roll_deg,
            (double)s->heading_deg, fresh ? 1U : 0U, 0U, (unsigned)s->calib_mag);
-  Protocol_Send(&huart2, "IMU", payload);
-  snprintf(payload, sizeof(payload), "%u,%.2f,%u,%u,%u,%u,1,%u,%d", sequence, (double)s->volts, 0U, 0U, 0U, 0U,
+  snprintf(sys, sizeof(sys), "%u,%.2f,%u,%u,%u,%u,1,%u,%d", sequence, (double)s->volts, 0U, 0U, 0U, 0U,
            (unsigned)s->confirm.presses, battery_percent(s->volts));
-  Protocol_Send(&huart2, "SYS", payload);
+  (void)xTaskResumeAll();
+  Protocol_Send(&huart2, "IMU", imu);
+  new_terminal_line();
+  Protocol_Send(&huart2, "SYS", sys);
+  new_terminal_line();
 }
 /* USER CODE END 0 */
 
@@ -248,6 +260,22 @@ void HAL_Delay(uint32_t Delay)
   while ((HAL_GetTick() - start) < wait) {}
 }
 
+/* float_format_lock: newlib's printf %f (_dtoa_r) keeps Bigints in reent state and mallocs them. With
+   uiTask and telemetryTask formatting floats at once, the simulation hung after 4..8 s inside printf
+   (a pad loop with a garbage width), configUSE_NEWLIB_REENTRANT notwithstanding. Both now format with
+   the scheduler suspended (no hang in 60 s), and malloc is locked the same way. */
+void __malloc_lock(struct _reent *r)
+{
+  (void)r;
+  vTaskSuspendAll();
+}
+
+void __malloc_unlock(struct _reent *r)
+{
+  (void)r;
+  (void)xTaskResumeAll();
+}
+
 /* vTaskDelayUntil without the burst of catch-up runs after a step overran. */
 static void wait_next_period(TickType_t *wake, TickType_t period)
 {
@@ -362,7 +390,10 @@ void StartUiTask(void *argument)
     snap.heap_free_bytes = (uint32_t)xPortGetFreeHeapSize();
 
     char lines[8][UI_LINE_CHARS + 1];
+    /* float_format_lock: telemetryTask formats floats too */
+    vTaskSuspendAll();
     size_t n = UiPages_Format(page, &snap, lines, 8U);
+    (void)xTaskResumeAll();
     if (clear)
     {
       ST7735_FillRect(&tft, 0U, 0U, ST7735_WIDTH, ST7735_HEIGHT, ST7735_BLACK);

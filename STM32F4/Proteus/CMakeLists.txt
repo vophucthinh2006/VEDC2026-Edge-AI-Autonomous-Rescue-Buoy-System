@@ -31,11 +31,23 @@ message("Build type: " ${CMAKE_BUILD_TYPE})
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
+# Proteus 8's ELF loader reads only DWARF 2/3; GCC 14 defaults to DWARF 5 ("Abbreviation code '0' not found").
+# Before any target, so main.c and the HAL/FreeRTOS objects all get it.
+add_compile_options(-gdwarf-2 -gstrict-dwarf)
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
+# FreeRTOS ARM_CM3 port instead of CubeMX's ARM_CM4F: no FPU context in PendSV (soft float, see
+# cmake/gcc-arm-none-eabi.cmake). Patched here because CubeMX rewrites cmake/stm32cubemx.
+set(RTOS_PORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Port/ARM_CM3)   # copied from STM32Cube FW_F4 V1.28.3, outside Middlewares/ which CubeMX prunes
+get_target_property(rtos_sources FreeRTOS SOURCES)
+list(FILTER rtos_sources EXCLUDE REGEX "ARM_CM4F")
+set_property(TARGET FreeRTOS PROPERTY SOURCES ${rtos_sources} ${RTOS_PORT_DIR}/port.c)
+get_target_property(mx_includes stm32cubemx INTERFACE_INCLUDE_DIRECTORIES)
+list(TRANSFORM mx_includes REPLACE ".*/ARM_CM4F$" "${RTOS_PORT_DIR}")
+set_property(TARGET stm32cubemx PROPERTY INTERFACE_INCLUDE_DIRECTORIES ${mx_includes})
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE

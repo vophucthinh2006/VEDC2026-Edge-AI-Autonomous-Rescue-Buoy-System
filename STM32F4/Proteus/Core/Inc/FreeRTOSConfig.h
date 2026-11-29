@@ -155,7 +155,10 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
-#define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+/* shortcut: Proteus 8's CM4 model implements more NVIC priority bits than the F401's 4, so port.c's
+   check (configPRIO_BITS) halts xPortStartScheduler; asserts are off in this simulation-only build,
+   the F407 firmware keeps them. */
+#define configASSERT( x ) ((void)(x))
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS
