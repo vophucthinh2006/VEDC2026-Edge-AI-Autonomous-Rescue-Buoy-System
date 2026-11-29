@@ -87,8 +87,8 @@ task với *Code generation option = As external*). Mutex và queue tạo trong 
 | `buttonTask` | BelowNormal | 1 KB | 10 ms | chống dội nút USER PA0 (dùng lại `confirm_button.c`), đẩy sự kiện vào `uiQueue` |
 | `uiTask` | Low | 4 KB | chờ `uiQueue`, tối đa 250 ms | chụp snapshot dưới mutex rồi vẽ TFT ngoài mutex |
 
-- **`dataMutex`** (có kế thừa ưu tiên): control, LoRa, telemetry giữ suốt một bước; UI chỉ giữ lúc
-  chép snapshot. Nhờ vậy các biến chung (`imu`, `control`, `gps`, `pi_command`, UART4 TX, trạng thái
+- **`dataMutex`** (có kế thừa ưu tiên): control, LoRa, telemetry giữ suốt một bước; UI chỉ giữ lúc chép snapshot và format chữ (newlib `%f` gọi malloc không khoá, nên mọi chỗ in số thực đều nằm trong mutex), vẽ SPI thì ngoài mutex.
+  Nhờ vậy các biến chung (`imu`, `control`, `gps`, `pi_command`, UART4 TX, trạng thái
   LoRa) vẫn chỉ một luồng chạm tới như thời superloop.
 - **`uiQueue`** (8 × `uint8_t`): `buttonTask` → `uiTask`, mỗi lần nhấn PA0 là một sự kiện chuyển trang.
 - `HAL_Delay` được override: khi scheduler đã chạy nó gọi `vTaskDelay`, nên BNO055 re-init (~0,7–2 s)

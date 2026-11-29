@@ -522,12 +522,14 @@ void StartUiTask(void *argument)
     snap.mode = control.operating_mode;
     snap.arm_block = heading_debug.arm_block;
     snap.presses = control.confirm.presses;
-    osMutexRelease(dataMutexHandle);
     snap.uptime_ms = now;
     snap.heap_free_bytes = (uint32_t)xPortGetFreeHeapSize();
-
+    /* Formatted under the mutex too: newlib's %f mallocs without a lock, and every other task that
+       prints floats (telemetry, LoRa frames) does so holding this mutex. The Proteus build hung when
+       two tasks formatted floats at once. */
     char lines[8][UI_LINE_CHARS + 1];
     size_t n = UiPages_Format(page, &snap, lines, 8U);
+    osMutexRelease(dataMutexHandle);
     if (clear)
     {
       ST7735_FillRect(&tft, 0U, 0U, ST7735_WIDTH, ST7735_HEIGHT, ST7735_BLACK);
