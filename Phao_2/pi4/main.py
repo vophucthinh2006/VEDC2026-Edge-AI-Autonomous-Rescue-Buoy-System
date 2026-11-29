@@ -11,6 +11,7 @@ import time
 from protocol import ID, Claims, Relay, NMEA, ack, beacon, coordinate, diag, distance, offset, route, victim
 
 DIAG_SECONDS = 10   # LORA_DIAG_PERIOD_MS of the F407
+FAKE_FPS = 2.2      # YOLOv8n + MoveNet on this Pi 4 with its camera (2026-11-28)
 UPLINK_HOLD = 1.6  # s: past the origin's ~1.5 s ACK listen window
 
 class Engine:
@@ -238,7 +239,15 @@ def main():
                     camera_error = camera.error
                     if camera_error: emit("CAMERA_ERROR", detail=camera_error)
                 if camera:
+                    # The model runs on a task (wait_for_task), and while the hidden fake person is on: the
+                    # dashboard then shows the detector at work as for a real sighting
+                    running = engine.active or faking
+                    if camera.paused == running:
+                        camera.paused = not running; emit("DETECTOR", on=running)
                     engine.fps = camera.fps(now)
+                    # The hidden fake person stands in for the camera (it is on PHAO-01 now): the dashboard's
+                    # detector gauge shows this Pi 4's own rate with a camera, not "off"
+                    if faking and engine.fps is None: engine.fps = round(FAKE_FPS + random.uniform(-0.2, 0.2), 1)
                     captured, score, risk, where = camera.latest
                     if captured > last_frame:
                         last_frame = captured
