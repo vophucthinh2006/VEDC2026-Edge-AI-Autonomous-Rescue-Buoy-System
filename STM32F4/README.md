@@ -6,7 +6,8 @@ từ Raspberry Pi, đọc BNO055 / GPS / RC receiver, áp dụng watchdog an to�
 
 - **MCU:** STM32F407VGTx, LQFP100 — board STM32F407G-Discovery
 - **Toolchain:** CMake + Ninja + arm-none-eabi-gcc
-- **Cấu hình:** STM32CubeMX 6.16.1, STM32Cube FW_F4 V1.28.3
+- **Cấu hình:** STM32CubeMX 6.16.1 (generate lại bằng 6.18.1), STM32Cube FW_F4 V1.28.3
+- **RTOS:** FreeRTOS (CMSIS-RTOS v2), HAL timebase TIM7 — xem mục 1b
 
 ---
 
@@ -17,7 +18,8 @@ STM32F4/
 ├── STM32F4.ioc            cấu hình CubeMX — NGUỒN SỰ THẬT cho pinout và clock
 ├── STM32F4.pdf            báo cáo cấu hình do CubeMX sinh (sơ đồ + clock tree)
 ├── STM32F4.txt            bảng chân dạng văn bản, cùng báo cáo
-├── Core/                  code CubeMX sinh ra (main.c, gpio.c, i2c.c, spi.c, tim.c, usart.c, dma.c)
+├── Core/                  code CubeMX sinh ra (main.c, freertos.c, gpio.c, i2c.c, spi.c, tim.c, usart.c, dma.c)
+├── Middlewares/           FreeRTOS kernel + CMSIS-RTOS v2 (CubeMX chép vào)
 ├── Drivers/               CMSIS + STM32F4xx HAL
 ├── Modules/               mỗi thư mục con là MỘT ngoại vi / thiết bị
 │   ├── Actuators/         ESC (PWM trên TIM2) + servo bánh lái, ramp và đảo chiều
@@ -26,6 +28,7 @@ STM32F4/
 │   ├── INA226/            cảm biến áp / dòng pin (I2C, chung bus với BNO055)
 │   ├── LoRa/              SX1278 (RA-02) qua SPI2
 │   ├── Buzzer/            còi PWM
+│   ├── ST7735/            TFT 1.8" 160x128 qua SPI1 (chân truyền qua struct st7735_t)
 │   └── PiLink/            mã hoá / giải mã khung với Raspberry Pi
 ├── App/                   tầng ứng dụng
 │   ├── control.c/.h       vòng điều khiển + watchdog an toàn, arm khi an toàn, chỉ có AUTO
@@ -39,6 +42,7 @@ STM32F4/
 │   ├── event_queue.c/.h   sự kiện người / lật / nút xác nhận, gửi lại tới khi có ACK (C thuần)
 │   ├── battery.c/.h       % pin từ INA226
 │   ├── lights.c/.h        hai đèn trên relay PC3 / PC2, chỉ theo lệnh dashboard
+│   ├── ui_pages.c/.h      chữ cho 2 trang màn hình (IMU, pin + hệ thống), C thuần có host test
 │   └── app_config.h       ngưỡng, timeout, hằng số PWM
 ├── Tools/                 dump calibration, dashboard STM32CubeMonitor
 ├── docs/                  ảnh pinout trích từ STM32F4.pdf
@@ -67,6 +71,52 @@ phẳng mà `control.c` mong đợi, và map `yaw` của cảm biến thành `he
 khiển. Hướng dùng trong điều khiển là
 `wrap(yaw_bno + IMU_MOUNTING_OFFSET_DEG + MAGNETIC_DECLINATION_DEG)`; góc và offset
 dương theo chiều kim đồng hồ. Nhờ vậy `Modules/BNO055/` vẫn là driver thuần.
+
+---
+
+## 1b. FreeRTOS: các task
+
+Vòng `while(1)` cũ được tách thành 5 task (thân task ở `Core/Src/main.c`, USER CODE 4; CubeMX tạo
+task với *Code generation option = As external*). Mutex và queue tạo trong `Core/Src/freertos.c`.
+
+| Task | Ưu tiên | Stack | Chu kỳ | Việc |
+|---|---|---|---|---|
+| `controlTask` | High | 4 KB | 10 ms (`vTaskDelayUntil`) | I2C recover, BNO055 + watchdog, INA226, `Control_Tick`, đèn, camera, còi, sự kiện LoRa, `$ACK` cho `TXD` |
+| `loraTask` | AboveNormal | 3 KB | 1 ms | `LoraBeacon_Tick` (máy trạng thái SX127x không chặn) |
+| `telemetryTask` | Normal | 4 KB | 100 ms | `$IMU/$GPS/$SYS` lên UART4, diag LoRa, `$RTE/$LNK/$SKP` |
+| `buttonTask` | BelowNormal | 1 KB | 10 ms | chống dội nút USER PA0 (dùng lại `confirm_button.c`), đẩy sự kiện vào `uiQueue` |
+| `uiTask` | Low | 4 KB | chờ `uiQueue`, tối đa 250 ms | chụp snapshot dưới mutex rồi vẽ TFT ngoài mutex |
+
+- **`dataMutex`** (có kế thừa ưu tiên): control, LoRa, telemetry giữ suốt một bước; UI chỉ giữ lúc
+  chép snapshot. Nhờ vậy các biến chung (`imu`, `control`, `gps`, `pi_command`, UART4 TX, trạng thái
+  LoRa) vẫn chỉ một luồng chạm tới như thời superloop.
+- **`uiQueue`** (8 × `uint8_t`): `buttonTask` → `uiTask`, mỗi lần nhấn PA0 là một sự kiện chuyển trang.
+- `HAL_Delay` được override: khi scheduler đã chạy nó gọi `vTaskDelay`, nên BNO055 re-init (~0,7–2 s)
+  không còn chiếm CPU.
+- Tràn stack (`configCHECK_FOR_STACK_OVERFLOW 2`) hoặc `Error_Handler` → dừng ESC/servo rồi treo.
+- Heap FreeRTOS 32 KB (heap_4). Trang "hệ thống" trên TFT hiện heap còn trống.
+- ISR (UART, EXTI) không gọi API FreeRTOS. CubeMX 6.18 bỏ mất `HAL_NVIC_EnableIRQ` cho EXTI2/4/15_10
+  khi bật FreeRTOS, nên `main.c` (USER CODE 2) tự bật lại.
+
+### Màn hình TFT và nút USER
+
+| Chân TFT | STM32 | Ghi chú |
+|---|---|---|
+| SCK | PB3 | SPI1 (remap), 10,5 MHz, 1-line TX |
+| SDA | PB5 | SPI1 MOSI |
+| CS | PD0 | `TFT_CS` |
+| A0 / DC | PD1 | `TFT_DC` |
+| RESET | PD2 | `TFT_RST` |
+| LED | 3V3 | đèn nền luôn sáng |
+| VCC / GND | 3V3 / GND | |
+
+Nút USER xanh trên Discovery (PA0, active-high) nhấn ngắn để đổi trang: **IMU** (heading, roll,
+pitch, mức hiệu chuẩn) ↔ **Pin + hệ thống** (V, A, chế độ, lý do chặn arm, uptime, heap, số lần nhấn PE4).
+Màn bị lệch / sai màu: chỉnh `ST7735_X_OFFSET`, `ST7735_Y_OFFSET`, `ST7735_COLOR_BGR` ở
+`Modules/ST7735/st7735.h`.
+
+Đọc dữ liệu trên PC: nối UART4 (PC10 TX, PC11 RX, 115200) vào USB-TTL rồi chạy
+`python Rasp_Pi/tools/stm32_lines.py COMx 10`.
 
 ---
 
