@@ -31,8 +31,12 @@ class CroppedBoxTest(unittest.TestCase):
 
     def test_the_stand_demo_holds_the_one_followed_at_the_stand_off_without_a_focus(self):
         # main.py (the F407 boat) sets no focus: camera.cropped_is_standoff (config/judge_demo.yaml)
-        worker = VisionWorker(CAMERA | {"cropped_is_standoff": True}, self.state, threading.Event(), lambda _t: None, lambda _p: None, 2.0)
+        worker = VisionWorker(CAMERA | {"cropped_is_standoff": True, "lidar_association_half_angle_deg": 8.0, "min_target_distance_m": 0.5},
+                              self.state, threading.Event(), lambda _t: None, lambda _p: None, 2.0)
         self.assertEqual(worker._distance(self.cropped, 10.0), 2.0)
+        # ... unless the LiDAR sees them: the nearest return at their bearing, not the wall behind
+        self.state.update_obstacles((Obstacle(14.0, 3.3, 0.3), Obstacle(12.0, 4.6, 0.3), Obstacle(40.0, 1.0, 0.3)))
+        self.assertAlmostEqual(worker._distance(self.cropped, 10.0), 3.3)
 
     def test_a_whole_box_is_ranged_by_its_height(self):
         swimmer = PersonDetection(0.0, 0.5, 0.11, False, (0.45, 0.47, 0.56, 0.53))

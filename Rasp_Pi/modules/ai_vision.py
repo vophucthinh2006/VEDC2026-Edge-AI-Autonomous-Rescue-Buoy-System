@@ -323,7 +323,14 @@ class VisionWorker(threading.Thread):
             # main.py (the F407 boat) sets no focus: camera.cropped_is_standoff lets the one followed be held
             # at the stand-off all the same (the stand demo: somebody close to the camera was dropped as lost).
             held = snap.focus is not None or bool(self.c.get("cropped_is_standoff", False))
-            return self.standoff_m if followed and held else None
+            if not (followed and held):
+                return None
+            # On the stand people stand in the LiDAR's plane: its return at their bearing, not the stand-off, which
+            # put everybody close at 2.2 m (2026-11-28). On the water a swimmer is below the plane: never there.
+            obstacle = self.c.get("cropped_is_standoff") and associate_person(
+                bearing_body_deg, snap.obstacles, self.c["lidar_association_half_angle_deg"],
+                self.c["min_target_distance_m"], self.c["max_target_distance_m"])
+            return obstacle.distance_m if obstacle else self.standoff_m
         if not elevated:
             # A swimmer's waterline is below the horizon by atan(camera height / range). A box whose bottom
             # sits well above that is somebody standing clear of the water whose box came out wide
