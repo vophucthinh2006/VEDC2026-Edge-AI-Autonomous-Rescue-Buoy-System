@@ -33,6 +33,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to compile confirm_button_test' }
 & $buttonExe
 if ($LASTEXITCODE -ne 0) { throw 'confirm_button_test failed' }
 
+$uiExe = Join-Path $testDir 'ui_pages_test.exe'
+& gcc -std=c11 -Wall -Wextra -Werror `
+  -I (Join-Path $repo 'STM32F4/App') `
+  (Join-Path $repo 'STM32F4/Tests/ui_pages_test.c') `
+  (Join-Path $repo 'STM32F4/App/ui_pages.c') `
+  -o $uiExe
+if ($LASTEXITCODE -ne 0) { throw 'Failed to compile ui_pages_test' }
+& $uiExe
+if ($LASTEXITCODE -ne 0) { throw 'ui_pages_test failed' }
+
 $txdExe = Join-Path $testDir 'txd_queue_test.exe'
 & gcc -std=c11 -Wall -Wextra -Werror `
   -I (Join-Path $repo 'STM32F4/App') `
