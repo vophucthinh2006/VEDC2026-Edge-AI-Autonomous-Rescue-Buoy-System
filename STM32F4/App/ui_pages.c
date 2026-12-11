@@ -34,6 +34,26 @@ static const char *mode_name(char mode) {
     }
 }
 
+char *UiPages_Fixed(char *buf, size_t size, float value, unsigned decimals) {
+    static const long scale_of[] = { 1L, 10L, 100L, 1000L };
+    if (decimals > 3U) decimals = 3U;
+    double v = (double)value;
+    if (!(v == v)) v = 0.0;                     /* NaN */
+    if (v > 999999.0) v = 999999.0;
+    if (v < -999999.0) v = -999999.0;
+    long scale = scale_of[decimals];
+    double scaled = v * (double)scale;
+    long n = (long)(scaled < 0.0 ? scaled - 0.5 : scaled + 0.5);
+    const char *sign = n < 0 ? "-" : "";
+    unsigned long mag = (unsigned long)(n < 0 ? -n : n);
+    if (decimals == 0U) {
+        snprintf(buf, size, "%s%lu", sign, mag);
+    } else {
+        snprintf(buf, size, "%s%lu.%0*lu", sign, mag / (unsigned long)scale, (int)decimals, mag % (unsigned long)scale);
+    }
+    return buf;
+}
+
 const char *UiPages_Title(uint8_t page) {
     return page == UI_PAGE_SYSTEM ? "BATTERY + SYSTEM" : "IMU";
 }
@@ -45,9 +65,10 @@ size_t UiPages_Format(uint8_t page, const ui_snapshot_t *snap, char lines[][UI_L
 
     if (page != UI_PAGE_SYSTEM) {
         if (snap->imu_valid) {
-            put(&out, "Heading: %7.1f deg", (double)snap->heading_deg);
-            put(&out, "Roll:    %7.1f deg", (double)snap->roll_deg);
-            put(&out, "Pitch:   %7.1f deg", (double)snap->pitch_deg);
+            char v[16];
+            put(&out, "Heading: %7s deg", UiPages_Fixed(v, sizeof v, snap->heading_deg, 1U));
+            put(&out, "Roll:    %7s deg", UiPages_Fixed(v, sizeof v, snap->roll_deg, 1U));
+            put(&out, "Pitch:   %7s deg", UiPages_Fixed(v, sizeof v, snap->pitch_deg, 1U));
         } else {
             put(&out, "IMU: NO DATA");
             put(&out, "%s", "");
@@ -58,7 +79,8 @@ size_t UiPages_Format(uint8_t page, const ui_snapshot_t *snap, char lines[][UI_L
     }
 
     if (snap->battery_ok) {
-        put(&out, "Batt: %.2f V  %.2f A", (double)snap->volts, (double)snap->amps);
+        char v[16], a[16];
+        put(&out, "Batt: %s V  %s A", UiPages_Fixed(v, sizeof v, snap->volts, 2U), UiPages_Fixed(a, sizeof a, snap->amps, 2U));
     } else {
         put(&out, "BATT: NO DATA");
     }

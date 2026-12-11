@@ -83,6 +83,18 @@ int main(void) {
     assert(strcmp(UiPages_Title(UI_PAGE_SYSTEM), "BATTERY + SYSTEM") == 0);
     assert(UiPages_Format(UI_PAGE_IMU, NULL, lines, MAX_LINES) == 0U);
 
+    /* Fixed point, no printf %f: rounding half away from zero, sign, clamp, NaN. */
+    char f[16];
+    assert(strcmp(UiPages_Fixed(f, sizeof f, -180.0f, 1U), "-180.0") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 12.345f, 2U), "12.35") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 10.8f, 2U), "10.80") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 0.05f, 1U), "0.1") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, -0.04f, 1U), "0.0") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, -1.25f, 2U), "-1.25") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 3.0e38f, 1U), "999999.0") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 0.0f / 0.0f, 2U), "0.00") == 0);
+    assert(strcmp(UiPages_Fixed(f, sizeof f, 306.02f, 0U), "306") == 0);
+
     printf("ui_pages_test: PASS\n");
     return 0;
 }

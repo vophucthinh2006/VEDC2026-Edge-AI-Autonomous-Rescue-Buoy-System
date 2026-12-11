@@ -28,3 +28,8 @@ typedef struct {
    then '\0'. A page always gives the same line count, data or not. */
 size_t UiPages_Format(uint8_t page, const ui_snapshot_t *snap, char lines[][UI_LINE_CHARS + 1], size_t max_lines);
 const char *UiPages_Title(uint8_t page);
+
+/* value with `decimals` (0..3) digits after the point, rounded half away from zero, into buf: the
+   integer arithmetic replaces printf's %f (newlib's float formatter mallocs and, in Proteus' CM4
+   model, sometimes miscomputes and calls abort()). |value| is clamped to 999999. Returns buf. */
+char *UiPages_Fixed(char *buf, size_t size, float value, unsigned decimals);
