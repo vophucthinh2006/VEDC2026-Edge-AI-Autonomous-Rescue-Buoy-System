@@ -21,6 +21,26 @@ cmd /c build.bat          # ra build\Debug\Proteus_F401.elf
 Mở `BTL_Proteus.pdsprj` trong Proteus 8 Professional, nhấn Run. Biến trở RV1/RV2 xoay bằng
 hai nút đỏ ▲/▼ bên cạnh; nút PA0 đổi trang TFT, nút PE4 đếm số lần nhấn (`$SYS` và trang 2).
 
+### Demo khi báo cáo (khoảng 2 phút)
+
+File `.elf` đã có sẵn trong `build\Debug\`, không cần build. Đã chạy thử từ bản giải nén của zip nộp bài
+trên Proteus 8.17 SP2; phiên bản Proteus cũ hơn có thể không mở được sơ đồ. Giải nén vào thư mục có tên
+**không dấu** (Proteus báo "Could not open file" nếu đường dẫn có chữ tiếng Việt có dấu).
+
+1. Mở `BTL_Proteus.pdsprj`, nhấn ▶ (góc trái dưới). Mô phỏng chạy chậm hơn thời gian thực khoảng
+   3–4 lần, nên đợi vài giây sau mỗi thao tác.
+2. TFT hiện trang **IMU**; cửa sổ Virtual Terminal ra `$IMU`, `$SYS` mỗi 500 ms (thời gian mô phỏng).
+   Không thấy cửa sổ này thì mở Debug ▸ Virtual Terminal.
+3. Nhấn nút đỏ ▲/▼ của **RV1** vài lần: Heading trên TFT và trong `$IMU` đổi theo.
+4. Nhấn nút **PA0** (cạnh R2, trên bên trái): TFT sang trang **BATTERY + SYSTEM**.
+5. Nhấn nút **PE4** (cạnh R1, dưới bên phải) vài lần: `PE4 presses` tăng.
+6. Nhấn ▲/▼ của **RV2**: `Batt` đổi trong khoảng 9,0–12,6 V. Nhấn PA0 lần nữa để quay lại trang IMU.
+
+Sau khoảng 3,5 phút mô phỏng, Virtual Terminal đầy bộ đệm và ngừng hiện dòng mới (firmware vẫn chạy,
+TFT vẫn cập nhật). Chuột phải vào cửa sổ terminal ▸ **Clear Screen** là dòng mới hiện lại ngay.
+
+Dự phòng nếu máy demo không chạy được Proteus: ảnh kết quả ở `../docs/btl/proteus/` và chương 8 báo cáo.
+
 ## 2. Nối dây
 
 | Tín hiệu | Chân F401 | Linh kiện Proteus |
