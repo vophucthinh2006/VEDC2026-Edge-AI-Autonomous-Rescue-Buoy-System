@@ -23,7 +23,3 @@ Backup/
 Thumbs.db
 Desktop.ini
 .DS_Store
-
-# Proteus per-user state and automatic backups
-*.workspace
-Project Backups/

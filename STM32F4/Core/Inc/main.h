@@ -69,8 +69,6 @@ void Error_Handler(void);
 #define RELAY2_GPIO_Port GPIOC
 #define RELAY1_Pin GPIO_PIN_3
 #define RELAY1_GPIO_Port GPIOC
-#define USER_BTN_Pin GPIO_PIN_0
-#define USER_BTN_GPIO_Port GPIOA
 #define LORA_RST_Pin GPIO_PIN_4
 #define LORA_RST_GPIO_Port GPIOC
 #define LORA_DIO0_Pin GPIO_PIN_11
@@ -88,12 +86,6 @@ void Error_Handler(void);
 #define CAM_TILT_GPIO_Port GPIOD
 #define BNO055_RST_Pin GPIO_PIN_6
 #define BNO055_RST_GPIO_Port GPIOC
-#define TFT_CS_Pin GPIO_PIN_0
-#define TFT_CS_GPIO_Port GPIOD
-#define TFT_DC_Pin GPIO_PIN_1
-#define TFT_DC_GPIO_Port GPIOD
-#define TFT_RST_Pin GPIO_PIN_2
-#define TFT_RST_GPIO_Port GPIOD
 
 /* USER CODE BEGIN Private defines */
 

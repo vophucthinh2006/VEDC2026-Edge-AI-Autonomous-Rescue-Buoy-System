@@ -18,7 +18,6 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "cmsis_os.h"
 #include "dma.h"
 #include "i2c.h"
 #include "spi.h"
@@ -41,11 +40,6 @@
 #include "hw_test.h"
 #include "lora_beacon.h"
 #include "uart_protocol.h"
-#include "confirm_button.h"
-#include "st7735.h"
-#include "ui_pages.h"
-#include "FreeRTOS.h"
-#include "task.h"
 #include <stdio.h>
 #include <string.h>
 /* USER CODE END Includes */
@@ -74,27 +68,10 @@ static gps_state_t gps;
 static bno055_euler_t imu;
 static controller_t control;
 imu_watchdog_t imu_watchdog;   /* not static: read live over ST-LINK */
-
-/* FreeRTOS objects, created in MX_FREERTOS_Init (Core/Src/freertos.c). dataMutex guards everything
-   the superloop used to own alone (imu, control, gps, pi_command, UART4 TX, the LoRa state):
-   control, LoRa and telemetry hold it for their whole step, the UI only to copy a snapshot. */
-extern osMutexId_t dataMutexHandle;
-extern osMessageQueueId_t uiQueueHandle;   /* uint8_t UI events, buttonTask -> uiTask */
-
-#define UI_EVT_NEXT_PAGE  1U
-#define UI_REFRESH_MS     250U
-#define BUTTON_POLL_MS    10U
-
-static const st7735_t tft = {
-  .spi = &hspi1,
-  .cs_port = TFT_CS_GPIO_Port, .dc_port = TFT_DC_GPIO_Port, .rst_port = TFT_RST_GPIO_Port,
-  .cs_pin = TFT_CS_Pin, .dc_pin = TFT_DC_Pin, .rst_pin = TFT_RST_Pin,
-};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
-void MX_FREERTOS_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -188,7 +165,6 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM8_Init();
   MX_UART4_Init();
-  MX_SPI1_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
   Protocol_Init(&pi_command);
@@ -212,22 +188,9 @@ int main(void)
   /* USART2 (PA2, half duplex) was the FS-iA6B's iBUS: there is no RC transmitter any more, nothing
      reads it. CubeMX still sets it up; remove it in STM32F4.ioc to free the pin. */
 
-  /* With FreeRTOS on, CubeMX 6.18 stopped emitting these three enables in MX_GPIO_Init though the
-     .ioc still enables the lines (LoRa DIO0..2, BNO055 INT, PE4). Their handlers call no RTOS API. */
-  HAL_NVIC_EnableIRQ(EXTI2_IRQn);
-  HAL_NVIC_EnableIRQ(EXTI4_IRQn);
-  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
-  /* The superloop is now five tasks (USER CODE 4), started by osKernelStart below. */
+  uint32_t last_control = 0U, last_telemetry = 0U;
+  uint16_t sequence = 0U;
   /* USER CODE END 2 */
-
-  /* Init scheduler */
-  osKernelInitialize();  /* Call init function for freertos objects (in cmsis_os2.c) */
-  MX_FREERTOS_Init();
-
-  /* Start scheduler */
-  osKernelStart();
-
-  /* We should never get here as control is now taken by the scheduler */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -236,6 +199,104 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint32_t now = HAL_GetTick();
+    LoraBeacon_Tick(now);
+
+    if ((uint32_t)(now - last_control) >= CONTROL_PERIOD_MS)
+    {
+      last_control = now;
+      /* The BNO055 and INA226 now have separate I2C buses; recover one without blocking the other. */
+      bool imu_bus_ok = I2cBus_Ready(&hi2c3, now);
+      bool battery_bus_ok = I2cBus_Ready(&hi2c1, now);
+      bool imu_read = imu_bus_ok && IMU_Read(&imu);
+      if (imu_read) control.last_imu_ms = now;
+      else if (!imu_bus_ok) imu.valid = false;
+      ImuWatchdog_OnRead(&imu_watchdog, imu_read, now);
+      if (battery_bus_ok) Battery_Tick(now);
+#if !HW_TEST_ENABLED
+      /* The BNO055 lost, or reset by itself: started again. That blocks ~0.7..2 s, so every motor is
+         stopped first (HwTest never does it: its motor time limit would stall meanwhile). A lost
+         IMU has disarmed the boat already; only BENCH_IGNORE_IMU drives on without one, and the
+         stand is then left driving. A sensor that reset itself reads zeros that look fresh: that
+         one is stopped and started again whatever the boat does. */
+      if (imu_bus_ok && ImuWatchdog_CheckDue(&imu_watchdog, now))
+        ImuWatchdog_OnModeCheck(&imu_watchdog, IMU_SensorReset(), now);
+      bool driving = control.operating_mode == 'A';
+      if (ImuWatchdog_ReinitDue(&imu_watchdog, now) && (!driving || imu_watchdog.cause == IMU_CAUSE_MODE))
+      {
+        Control_Stop(&control);
+        if (!imu_bus_ok) I2cBus_Recover(&hi2c3);
+        bool ok = IMU_Init();
+        now = HAL_GetTick();
+        ImuWatchdog_OnReinit(&imu_watchdog, ok, now);
+        imu.valid = false;     /* fresh again only after the next good read */
+      }
+#endif
+#if HW_TEST_ENABLED
+      HwTest_Tick(now);
+#else
+      control.hold = LoraBeacon_Hold();
+      Control_Tick(&control, &pi_command, &imu, now);
+      Lights_Manual(pi_command.mode == NAV_MANUAL, pi_command.man_lights);
+      Camera_Tick(&pi_command, now);
+      Buzzer_Tick(now);
+      report_events(now);
+#endif
+      /* SOS output (old PD13) has no pin in Pinout (Hy) yet. */
+
+      /* Every TXD queued since the last tick: several come back to back when people are confirmed together. */
+      txd_event_t txd;
+      while (TxdQueue_Pop(&pi_command.txd, &txd))
+      {
+        char ack[40];
+        snprintf(ack, sizeof(ack), "%u,TXD,ACCEPTED", txd.sequence);
+        Protocol_Send(&huart4, "ACK", ack);
+        LoraBeacon_SetVictims(txd.victims, now);
+        if (txd.victim_report)
+          LoraBeacon_ReportVictim(txd.has_pos, txd.lat_e6, txd.lon_e6, txd.risk, txd.confidence_pct, now);
+      }
+    }
+
+    if ((uint32_t)(now - last_telemetry) >= TELEMETRY_PERIOD_MS)
+    {
+      last_telemetry = now;
+#if PI_LINK_TEST_ENABLED
+      char payload[48];
+      snprintf(payload, sizeof(payload), "%u,%lu,HELLO_PI", ++sequence, (unsigned long)now);
+      Protocol_Send(&huart4, "TST", payload);
+#else
+      send_telemetry(++sequence);
+      /* Diagnostics for the dashboard, sent over LoRa every LORA_DIAG_PERIOD_MS (App/diag_frame.h). */
+      diag_t diag = { 0 };
+      char reason[sizeof(pi_command.pi_reason)];
+      memcpy(reason, pi_command.pi_reason, sizeof(reason));   /* the UART interrupt writes it */
+      reason[sizeof(reason) - 1U] = '\0';
+      bool pi_heard = pi_command.pi_link_ok && (uint32_t)(now - pi_command.last_hbt_ms) <= DIAG_PI_SILENT_MS;
+      Diag_SetPi(&diag, pi_heard, reason, pi_command.pi_mission, pi_command.pi_wp, pi_command.pi_wp_total);
+      diag.has_fps = pi_heard && pi_command.pi_fps_x10 >= 0;
+      diag.fps_x10 = diag.has_fps ? (uint16_t)pi_command.pi_fps_x10 : 0U;
+      diag.arm_block = heading_debug.arm_block;
+      diag.drive_block = heading_debug.block;
+      diag.has_battery = battery_debug.ok != 0U;
+      diag.volts = battery_debug.volts;
+      diag.amps = battery_debug.amps;
+      diag.i2c_recoveries = i2c_bus_debug.recoveries;
+      diag.imu_reinits = imu_watchdog.attempts;
+      LoraBeacon_SetDiag(&diag);
+      /* Route from the dashboard over LoRa: one $RTE line a period until the Pi's $HBT confirms it. */
+      char route_line[180];
+      LoraBeacon_SetPiRouteRev(pi_command.route_rev);
+      if (LoraBeacon_NextPiRouteLine(sequence, now, route_line, sizeof(route_line)))
+        Protocol_Send(&huart4, "RTE", route_line);
+      /* Once a second the shore link and the way home ($LNK): the Pi takes the boat home when it is lost. */
+      if (sequence % (1000U / TELEMETRY_PERIOD_MS) == 0U &&
+          LoraBeacon_LinkLine(sequence, now, route_line, sizeof(route_line)) > 0U)
+        Protocol_Send(&huart4, "LNK", route_line);
+      /* A person another boat looks after (docs/victim-claim.md): $SKP once, the Pi leaves them alone. */
+      if (LoraBeacon_SkipLine(sequence, route_line, sizeof(route_line)) > 0U)
+        Protocol_Send(&huart4, "SKP", route_line);
+#endif
+    }
   }
   /* USER CODE END 3 */
 }
@@ -316,253 +377,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
   /* Same for the Pi link: without this one overrun leaves UART4 deaf until reset. */
   else if (huart == &huart4) (void)HAL_UART_Receive_IT(&huart4, &pi_rx_byte, 1U);
 }
-
-/* HAL's busy wait, but once the scheduler runs a blocking driver delay (BNO055 re-init ~0.7..2 s,
-   SX127x reset) sleeps the calling task instead of spinning: lower priority tasks keep running. */
-void HAL_Delay(uint32_t Delay)
-{
-  if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
-  {
-    vTaskDelay(pdMS_TO_TICKS(Delay) + 1U);   /* +1: at least Delay ms, as HAL promises */
-    return;
-  }
-  uint32_t start = HAL_GetTick();
-  uint32_t wait = Delay;
-  if (wait < HAL_MAX_DELAY) wait += (uint32_t)uwTickFreq;
-  while ((HAL_GetTick() - start) < wait) {}
-}
-
-/* vTaskDelayUntil without the burst of catch-up runs after a step overran (IMU re-init). */
-static void wait_next_period(TickType_t *wake, TickType_t period)
-{
-  if ((TickType_t)(xTaskGetTickCount() - *wake) >= period) *wake = xTaskGetTickCount();
-  vTaskDelayUntil(wake, period);
-}
-
-/* 10 ms: sensors, IMU watchdog, control law, actuators, the Pi's TXD events (the old CONTROL_PERIOD_MS
-   block of the superloop, unchanged). Highest priority: the boat's safety lives here. */
-void StartControlTask(void *argument)
-{
-  (void)argument;
-  TickType_t wake = xTaskGetTickCount();
-  for (;;)
-  {
-    osMutexAcquire(dataMutexHandle, osWaitForever);
-    uint32_t now = HAL_GetTick();
-    /* The BNO055 and INA226 now have separate I2C buses; recover one without blocking the other. */
-    bool imu_bus_ok = I2cBus_Ready(&hi2c3, now);
-    bool battery_bus_ok = I2cBus_Ready(&hi2c1, now);
-    bool imu_read = imu_bus_ok && IMU_Read(&imu);
-    if (imu_read) control.last_imu_ms = now;
-    else if (!imu_bus_ok) imu.valid = false;
-    ImuWatchdog_OnRead(&imu_watchdog, imu_read, now);
-    if (battery_bus_ok) Battery_Tick(now);
-#if !HW_TEST_ENABLED
-    /* The BNO055 lost, or reset by itself: started again. That blocks ~0.7..2 s, so every motor is
-       stopped first (HwTest never does it: its motor time limit would stall meanwhile). A lost
-       IMU has disarmed the boat already; only BENCH_IGNORE_IMU drives on without one, and the
-       stand is then left driving. A sensor that reset itself reads zeros that look fresh: that
-       one is stopped and started again whatever the boat does. */
-    if (imu_bus_ok && ImuWatchdog_CheckDue(&imu_watchdog, now))
-      ImuWatchdog_OnModeCheck(&imu_watchdog, IMU_SensorReset(), now);
-    bool driving = control.operating_mode == 'A';
-    if (ImuWatchdog_ReinitDue(&imu_watchdog, now) && (!driving || imu_watchdog.cause == IMU_CAUSE_MODE))
-    {
-      Control_Stop(&control);
-      if (!imu_bus_ok) I2cBus_Recover(&hi2c3);
-      bool ok = IMU_Init();
-      now = HAL_GetTick();
-      ImuWatchdog_OnReinit(&imu_watchdog, ok, now);
-      imu.valid = false;     /* fresh again only after the next good read */
-    }
-#endif
-#if HW_TEST_ENABLED
-    HwTest_Tick(now);
-#else
-    control.hold = LoraBeacon_Hold();
-    Control_Tick(&control, &pi_command, &imu, now);
-    Lights_Manual(pi_command.mode == NAV_MANUAL, pi_command.man_lights);
-    Camera_Tick(&pi_command, now);
-    Buzzer_Tick(now);
-    report_events(now);
-#endif
-    /* SOS output (old PD13) has no pin in Pinout (Hy) yet. */
-
-    /* Every TXD queued since the last tick: several come back to back when people are confirmed together. */
-    txd_event_t txd;
-    while (TxdQueue_Pop(&pi_command.txd, &txd))
-    {
-      char ack[40];
-      snprintf(ack, sizeof(ack), "%u,TXD,ACCEPTED", txd.sequence);
-      Protocol_Send(&huart4, "ACK", ack);
-      LoraBeacon_SetVictims(txd.victims, now);
-      if (txd.victim_report)
-        LoraBeacon_ReportVictim(txd.has_pos, txd.lat_e6, txd.lon_e6, txd.risk, txd.confidence_pct, now);
-    }
-    osMutexRelease(dataMutexHandle);
-    wait_next_period(&wake, pdMS_TO_TICKS(CONTROL_PERIOD_MS));
-  }
-}
-
-/* Every 1 ms: the non-blocking SX127x state machine (the superloop called it on every pass). */
-void StartLoraTask(void *argument)
-{
-  (void)argument;
-  for (;;)
-  {
-    osMutexAcquire(dataMutexHandle, osWaitForever);
-    LoraBeacon_Tick(HAL_GetTick());
-    osMutexRelease(dataMutexHandle);
-    osDelay(1U);
-  }
-}
-
-/* 100 ms: $IMU/$GPS/$SYS to the Pi or a PC on UART4, the LoRa diagnostics, $RTE/$LNK/$SKP. */
-void StartTelemetryTask(void *argument)
-{
-  (void)argument;
-  uint16_t sequence = 0U;
-  TickType_t wake = xTaskGetTickCount();
-  for (;;)
-  {
-    wait_next_period(&wake, pdMS_TO_TICKS(TELEMETRY_PERIOD_MS));
-    osMutexAcquire(dataMutexHandle, osWaitForever);
-    uint32_t now = HAL_GetTick();
-#if PI_LINK_TEST_ENABLED
-    char payload[48];
-    snprintf(payload, sizeof(payload), "%u,%lu,HELLO_PI", ++sequence, (unsigned long)now);
-    Protocol_Send(&huart4, "TST", payload);
-#else
-    send_telemetry(++sequence);
-    /* Diagnostics for the dashboard, sent over LoRa every LORA_DIAG_PERIOD_MS (App/diag_frame.h). */
-    diag_t diag = { 0 };
-    char reason[sizeof(pi_command.pi_reason)];
-    memcpy(reason, pi_command.pi_reason, sizeof(reason));   /* the UART interrupt writes it */
-    reason[sizeof(reason) - 1U] = '\0';
-    bool pi_heard = pi_command.pi_link_ok && (uint32_t)(now - pi_command.last_hbt_ms) <= DIAG_PI_SILENT_MS;
-    Diag_SetPi(&diag, pi_heard, reason, pi_command.pi_mission, pi_command.pi_wp, pi_command.pi_wp_total);
-    diag.has_fps = pi_heard && pi_command.pi_fps_x10 >= 0;
-    diag.fps_x10 = diag.has_fps ? (uint16_t)pi_command.pi_fps_x10 : 0U;
-    diag.arm_block = heading_debug.arm_block;
-    diag.drive_block = heading_debug.block;
-    diag.has_battery = battery_debug.ok != 0U;
-    diag.volts = battery_debug.volts;
-    diag.amps = battery_debug.amps;
-    diag.i2c_recoveries = i2c_bus_debug.recoveries;
-    diag.imu_reinits = imu_watchdog.attempts;
-    LoraBeacon_SetDiag(&diag);
-    /* Route from the dashboard over LoRa: one $RTE line a period until the Pi's $HBT confirms it. */
-    char route_line[180];
-    LoraBeacon_SetPiRouteRev(pi_command.route_rev);
-    if (LoraBeacon_NextPiRouteLine(sequence, now, route_line, sizeof(route_line)))
-      Protocol_Send(&huart4, "RTE", route_line);
-    /* Once a second the shore link and the way home ($LNK): the Pi takes the boat home when it is lost. */
-    if (sequence % (1000U / TELEMETRY_PERIOD_MS) == 0U &&
-        LoraBeacon_LinkLine(sequence, now, route_line, sizeof(route_line)) > 0U)
-      Protocol_Send(&huart4, "LNK", route_line);
-    /* A person another boat looks after (docs/victim-claim.md): $SKP once, the Pi leaves them alone. */
-    if (LoraBeacon_SkipLine(sequence, route_line, sizeof(route_line)) > 0U)
-      Protocol_Send(&huart4, "SKP", route_line);
-#endif
-    osMutexRelease(dataMutexHandle);
-  }
-}
-
-/* 10 ms: debounces the USER button (PA0, active high) with the same module as the PE4 confirm
-   button, and posts one UI event per press. Owns no shared data, so it needs no mutex. */
-void StartButtonTask(void *argument)
-{
-  (void)argument;
-  confirm_button_t button;
-  ConfirmButton_Init(&button, HAL_GetTick());
-  uint16_t presses_seen = 0U;
-  for (;;)
-  {
-    ConfirmButton_Update(&button, HAL_GPIO_ReadPin(USER_BTN_GPIO_Port, USER_BTN_Pin) == GPIO_PIN_SET, HAL_GetTick());
-    if (button.presses != presses_seen)
-    {
-      presses_seen = button.presses;
-      uint8_t event = UI_EVT_NEXT_PAGE;
-      (void)osMessageQueuePut(uiQueueHandle, &event, 0U, 0U);   /* queue full: that press is dropped */
-    }
-    osDelay(BUTTON_POLL_MS);
-  }
-}
-
-/* The TFT: waits for a button event (next page) or UI_REFRESH_MS, copies a snapshot under the mutex
-   and draws it outside, so the slow SPI never holds up control. Lowest priority, only it uses SPI1. */
-void StartUiTask(void *argument)
-{
-  (void)argument;
-  uint8_t page = UI_PAGE_IMU;
-  bool clear = true;
-  (void)ST7735_Init(&tft);   /* no MISO: a missing panel cannot be detected, drawing is then harmless */
-  for (;;)
-  {
-    uint8_t event;
-    if (osMessageQueueGet(uiQueueHandle, &event, NULL, pdMS_TO_TICKS(UI_REFRESH_MS)) == osOK &&
-        event == UI_EVT_NEXT_PAGE)
-    {
-      page = (uint8_t)((page + 1U) % UI_PAGE_COUNT);
-      clear = true;
-    }
-
-    ui_snapshot_t snap;
-    osMutexAcquire(dataMutexHandle, osWaitForever);
-    uint32_t now = HAL_GetTick();
-    snap.imu_valid = control.last_imu_ms != 0U && (uint32_t)(now - control.last_imu_ms) <= IMU_TIMEOUT_MS;
-    snap.heading_deg = imu.heading_deg;
-    snap.roll_deg = imu.roll_deg;
-    snap.pitch_deg = imu.pitch_deg;
-    snap.calib_sys = imu.calibration;
-    snap.calib_mag = imu.mag_calibration;
-    snap.battery_ok = battery_debug.ok != 0U;
-    snap.volts = battery_debug.volts;
-    snap.amps = battery_debug.amps;
-    snap.mode = control.operating_mode;
-    snap.arm_block = heading_debug.arm_block;
-    snap.presses = control.confirm.presses;
-    snap.uptime_ms = now;
-    snap.heap_free_bytes = (uint32_t)xPortGetFreeHeapSize();
-    /* Formatted under the mutex too: newlib's %f mallocs without a lock, and every other task that
-       prints floats (telemetry, LoRa frames) does so holding this mutex. The Proteus build hung when
-       two tasks formatted floats at once. */
-    char lines[8][UI_LINE_CHARS + 1];
-    size_t n = UiPages_Format(page, &snap, lines, 8U);
-    osMutexRelease(dataMutexHandle);
-    if (clear)
-    {
-      ST7735_FillRect(&tft, 0U, 0U, ST7735_WIDTH, ST7735_HEIGHT, ST7735_BLACK);
-      clear = false;
-    }
-    for (size_t i = 0U; i < n; i++)
-      ST7735_DrawString(&tft, 2U, (uint16_t)(4U + i * 14U), lines[i], i == 0U ? ST7735_YELLOW : ST7735_WHITE,
-                        ST7735_BLACK, 1U);
-  }
-}
 /* USER CODE END 4 */
-
-/**
-  * @brief  Period elapsed callback in non blocking mode
-  * @note   This function is called  when TIM7 interrupt took place, inside
-  * HAL_TIM_IRQHandler(). It makes a direct call to HAL_IncTick() to increment
-  * a global variable "uwTick" used as application time base.
-  * @param  htim : TIM handle
-  * @retval None
-  */
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
-{
-  /* USER CODE BEGIN Callback 0 */
-
-  /* USER CODE END Callback 0 */
-  if (htim->Instance == TIM7)
-  {
-    HAL_IncTick();
-  }
-  /* USER CODE BEGIN Callback 1 */
-
-  /* USER CODE END Callback 1 */
-}
 
 /**
   * @brief  This function is executed in case of error occurrence.
@@ -573,9 +388,6 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
-#if !HW_TEST_ENABLED
-  if (Actuators_EscsStarted()) Actuators_Stop();   /* never hang with the last throttle on */
-#endif
   while (1)
   {
   }
