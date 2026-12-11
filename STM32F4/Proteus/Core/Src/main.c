@@ -133,13 +133,13 @@ static void new_terminal_line(void)
    disarmed, auto 1. */
 static void send_telemetry(uint16_t sequence, const sensors_t *s, bool fresh)
 {
-  char imu[128], sys[128];
-  vTaskSuspendAll();   /* %f is not task safe here, see float_format_lock */
-  snprintf(imu, sizeof(imu), "%u,%.2f,%.2f,%.2f,%u,%u,%u", sequence, (double)s->pitch_deg, (double)s->roll_deg,
-           (double)s->heading_deg, fresh ? 1U : 0U, 0U, (unsigned)s->calib_mag);
-  snprintf(sys, sizeof(sys), "%u,%.2f,%u,%u,%u,%u,1,%u,%d", sequence, (double)s->volts, 0U, 0U, 0U, 0U,
-           (unsigned)s->confirm.presses, battery_percent(s->volts));
-  (void)xTaskResumeAll();
+  char imu[128], sys[128], pitch[16], roll[16], heading[16], volts[16];
+  /* UiPages_Fixed, not %f: newlib's float formatter calls abort() in Proteus' CM4 model */
+  snprintf(imu, sizeof(imu), "%u,%s,%s,%s,%u,%u,%u", sequence, UiPages_Fixed(pitch, sizeof(pitch), s->pitch_deg, 2U),
+           UiPages_Fixed(roll, sizeof(roll), s->roll_deg, 2U), UiPages_Fixed(heading, sizeof(heading), s->heading_deg, 2U),
+           fresh ? 1U : 0U, 0U, (unsigned)s->calib_mag);
+  snprintf(sys, sizeof(sys), "%u,%s,%u,%u,%u,%u,1,%u,%d", sequence, UiPages_Fixed(volts, sizeof(volts), s->volts, 2U),
+           0U, 0U, 0U, 0U, (unsigned)s->confirm.presses, battery_percent(s->volts));
   Protocol_Send(&huart2, "IMU", imu);
   new_terminal_line();
   Protocol_Send(&huart2, "SYS", sys);
@@ -260,10 +260,7 @@ void HAL_Delay(uint32_t Delay)
   while ((HAL_GetTick() - start) < wait) {}
 }
 
-/* float_format_lock: newlib's printf %f (_dtoa_r) keeps Bigints in reent state and mallocs them. With
-   uiTask and telemetryTask formatting floats at once, the simulation hung after 4..8 s inside printf
-   (a pad loop with a garbage width), configUSE_NEWLIB_REENTRANT notwithstanding. Both now format with
-   the scheduler suspended (no hang in 60 s), and malloc is locked the same way. */
+/* newlib's malloc is shared by all tasks: lock it with the scheduler suspended. */
 void __malloc_lock(struct _reent *r)
 {
   (void)r;
@@ -390,10 +387,7 @@ void StartUiTask(void *argument)
     snap.heap_free_bytes = (uint32_t)xPortGetFreeHeapSize();
 
     char lines[8][UI_LINE_CHARS + 1];
-    /* float_format_lock: telemetryTask formats floats too */
-    vTaskSuspendAll();
     size_t n = UiPages_Format(page, &snap, lines, 8U);
-    (void)xTaskResumeAll();
     if (clear)
     {
       ST7735_FillRect(&tft, 0U, 0U, ST7735_WIDTH, ST7735_HEIGHT, ST7735_BLACK);

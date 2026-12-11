@@ -63,6 +63,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ../App/confirm_button.c
     ../Modules/PiLink/uart_protocol.c
     ../App/txd_queue.c
+    Core/Src/mini_printf.c   # replaces newlib's snprintf/vsnprintf, see the file
 )
 
 # Add include paths
@@ -88,6 +89,5 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
     # Add user defined libraries
 )
 
-# snprintf %f in $IMU/$SYS and on the TFT (the F407 sets it in its cmake/gcc-arm-none-eabi.cmake)
-target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float
-)
+# No -u _printf_float here (the F407 keeps it): floats go through UiPages_Fixed, since newlib's
+# float formatter calls abort() in Proteus' CM4 model.

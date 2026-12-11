@@ -43,6 +43,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to compile ui_pages_test' }
 & $uiExe
 if ($LASTEXITCODE -ne 0) { throw 'ui_pages_test failed' }
 
+$miniExe = Join-Path $testDir 'mini_printf_test.exe'
+& gcc -std=c11 -Wall -Wextra -Werror -Wno-format-truncation `
+  (Join-Path $repo 'STM32F4/Tests/mini_printf_test.c') `
+  -o $miniExe
+if ($LASTEXITCODE -ne 0) { throw 'Failed to compile mini_printf_test' }
+& $miniExe
+if ($LASTEXITCODE -ne 0) { throw 'mini_printf_test failed' }
+
 $txdExe = Join-Path $testDir 'txd_queue_test.exe'
 & gcc -std=c11 -Wall -Wextra -Werror `
   -I (Join-Path $repo 'STM32F4/App') `
