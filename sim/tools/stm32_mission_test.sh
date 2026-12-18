@@ -30,9 +30,8 @@ T="$SIM_DIR/stm32_mission"
 rm -rf "$T"; mkdir -p "$T/models" "$T/worlds"
 HOME_LL="10.883438,106.796019"     # the buoy's start, the world origin (Rasp_Pi/config/mission_sim_central.yaml)
 
-# The buoy without its ArduPilot link, the scene with the person in the water only (as stm32_central_test.sh).
+# The buoy, the scene with the person in the water only (as stm32_central_test.sh).
 cp -r "$REPO/sim/models/vedc_buoy" "$T/models/"
-sed -i '/<plugin name="ArduPilotPlugin"/,/<\/plugin>/d' "$T/models/vedc_buoy/model.sdf"
 grep -v "<name>victim_doorway</name>" "$REPO/sim/worlds/vedc_central.sdf" > "$T/worlds/vedc_central.sdf"
 export GZ_SIM_RESOURCE_PATH="$T/models:$T/worlds:$GZ_SIM_RESOURCE_PATH"
 

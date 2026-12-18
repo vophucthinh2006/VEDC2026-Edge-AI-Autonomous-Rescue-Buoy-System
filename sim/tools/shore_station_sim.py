@@ -38,7 +38,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-from helper_board_sim import post, station_json
 from lora_radio import BEACON_PORT, Air, StationClaims, StationRoute, airtime_s
 
 POLL_S = 5.0                 # DOWNLINK_POLL_MS
@@ -46,6 +45,66 @@ TURNAROUND_S = 0.05          # LORA_TURNAROUND_MS
 STATION_REPORT_S = 10.0      # STATION_REPORT_MS
 DOWNLINK_SLOTS = 4           # route_downlink.h: boats the station holds a route for at once
 STATS_S = 10.0
+FAKE_RSSI, FAKE_SNR = -72, 9.5      # a strong link: the simulator has no radio path
+
+
+def station_json(frame: str) -> dict | None:
+    """What the ESP32 station posts for one LoRa line (esp32-lora-station/main/lora_payload.c and
+    main.c), or None for a line it would drop."""
+    out: dict = {"rssi": FAKE_RSSI, "snr": FAKE_SNR, "raw": frame[:99]}
+    coordinates, attitude = [], {}
+    for token in frame.split(","):
+        key, equals, value = token.strip().partition("=")
+        if not equals:
+            if "." in key and len(coordinates) < 2:
+                try:
+                    coordinates.append(float(key))
+                except ValueError:
+                    pass
+        elif key == "id":
+            out["id"] = value
+        elif key == "v":
+            if value.isdigit() and int(value) <= 255:
+                out["victims"] = int(value)
+        elif key == "H":
+            if value in ("0", "1"):
+                out["hold"] = int(value)       # stopped from the dashboard
+        elif key in ("g", "s", "b", "L"):
+            # Course over ground, speed, battery %, lights (STM32F4/App/lora_beacon.c), each only in range.
+            try:
+                number = float(value)
+            except ValueError:
+                continue
+            if key == "g" and 0.0 <= number < 360.0:
+                out["course"] = number
+            elif key == "s" and 0.0 <= number < 50.0:
+                out["speed"] = number
+            elif key == "b" and value.isdigit() and int(value) <= 100:
+                out["battery_pct"] = int(value)
+            elif key == "L" and value.isdigit() and int(value) <= 3:
+                out["lights"] = int(value)
+        else:
+            attitude[key] = value
+    fix = len(coordinates) == 2 and abs(coordinates[0]) <= 90.0 and abs(coordinates[1]) <= 180.0
+    out["fix"] = 1 if fix else 0
+    if fix:
+        out["lat"], out["lon"] = coordinates
+    try:
+        if set("rpytmicq") <= set(attitude):
+            out.update(roll=float(attitude["r"]), pitch=float(attitude["p"]), yaw=float(attitude["y"]), target_yaw=float(attitude["t"]),
+                       mode=attitude["m"], imu_ok=int(attitude["i"]), calib=int(attitude["c"]), seq=int(attitude["q"]))
+    except ValueError:
+        pass                          # a bad attitude group costs only the attitude
+    return out
+
+
+def post(url: str, token: str, body: dict) -> None:
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + token})
+    try:
+        urllib.request.urlopen(request, timeout=3).close()
+    except OSError as exc:
+        print(f"ingest failed: {exc}", file=sys.stderr, flush=True)
 
 
 def log(text: str) -> None:

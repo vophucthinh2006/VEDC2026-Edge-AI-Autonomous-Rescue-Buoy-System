@@ -2,11 +2,11 @@
 <!--
   RedgeSCUE test water: FFT waves from asv_wave_sim, the VEDC buoy at the
   origin facing east (Gazebo x), and a few marker buoys as obstacles for the
-  Pi's LiDAR avoidance. ArduPilot sets the geographic home itself
-  (sim_vehicle.py custom location), Gazebo only supplies the physics.
+  Pi's LiDAR avoidance. The geographic home is run_boat.sh's HOME_LOCATION,
+  Gazebo only supplies the physics.
 
   Speed: the hull hydrodynamics run per collision triangle every physics step,
-  and ArduPilot runs lock-step with it, so a slow world slows the autopilot too.
+  so a slow world slows the whole simulation.
   Measured real-time factor, headless: 0.45 with a 1 ms step, the 256-cell wave
   grid and the asv_wave_sim barrage; 1.01 with a 2 ms step, 128 cells and no
   barrage. Each floating object adds its own hydrodynamics cost.

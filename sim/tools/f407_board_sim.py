@@ -46,13 +46,12 @@ ESC_RAMP_PER_S = 2.0
 CAM_PAN_LIMIT_DEG = 90.0
 CAM_TILT_START_DEG = 10.0     # app_config.h: the tilt until the Pi sends one
 RUDDER_DIR_FRONT, RUDDER_DIR_REAR = -1.0, 1.0
-# Gazebo side (sim/models/vedc_buoy/model.sdf): a rear ESC at full is the 2000 us the ArduPilot link
-# turns into 15 N; a pod at +-RUDDER_SPAN_US (250 us of the 1000 us servo range over +-45 deg) is
-# +-0.39 rad. Positive steer turns the bow right, as ArduPilot's GroundSteering does on these joints.
+# Gazebo side (sim/models/vedc_buoy/model.sdf): a rear ESC at full (2000 us) is 15 N; a pod at
+# +-RUDDER_SPAN_US (250 us of the 1000 us servo range over +-45 deg) is +-0.39 rad. Positive steer
+# turns the bow right.
 REAR_THRUST_N = 15.0
 POD_RAD_PER_STEER = 0.25 * math.pi / 2
-# Origin of the Gazebo world in GPS terms: run_boat.sh's HOME_LOCATION, the one
-# Rasp_Pi/config/sim_central.yaml and the other scenes give their people in.
+# Origin of the Gazebo world in GPS terms: run_boat.sh's HOME_LOCATION.
 HOME_LAT, HOME_LON = 10.883438, 106.796019
 EARTH_M_PER_DEG = 111320.0
 TOPIC = "/model/vedc_buoy/joint/{}/{}"

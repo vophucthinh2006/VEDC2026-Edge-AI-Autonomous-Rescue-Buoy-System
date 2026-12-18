@@ -1,6 +1,6 @@
 #!/bin/bash
 # The STM32F407 boat (Raspberry Pi + STM32F407) in Gazebo, driven from the dashboard: sim/run_boat.sh
-# --stm32 in the central-Vietnam scene (or the --world given), its simulated shore station reading the
+# in the central-Vietnam scene (or the --world given), its simulated shore station reading the
 # route from the Worker, Rasp_Pi/main.py with the viewer. Prints the dashboard's and the viewer's links
 # once main.py serves the viewer. Started by scripts/stm32/sim_central.bat, which starts the Worker.
 #
@@ -31,8 +31,8 @@ done
 [ "$WORLD_GIVEN" = 1 ] || ARGS+=(--world=central)
 
 # Two at once share the board's pseudo-terminal, the LoRa ports, the viewer's port and pi.log: both break.
-if pgrep -f "sim/run_boat.sh --stm32" > /dev/null; then
-    echo "a simulation of the STM32 boat is running already (sim/run_boat.sh --stm32): stop it first" >&2
+if pgrep -f "sim/run_boat.sh" > /dev/null; then
+    echo "a simulation of the STM32 boat is running already (sim/run_boat.sh): stop it first" >&2
     exit 1
 fi
 
@@ -85,7 +85,7 @@ if [ -n "$BEACON_BUOYS" ]; then
     BEACONS=$!
 fi
 
-STM32_PI_ARGS="--viewer $VIEWER_PORT ${STM32_PI_ARGS:-}" bash "$REPO/sim/run_boat.sh" --stm32 "${ARGS[@]}"
+STM32_PI_ARGS="--viewer $VIEWER_PORT ${STM32_PI_ARGS:-}" bash "$REPO/sim/run_boat.sh" "${ARGS[@]}"
 RC=$?
 kill "$WATCH" $BEACONS 2>/dev/null
 exit $RC

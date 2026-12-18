@@ -1,6 +1,6 @@
 #!/bin/bash
 # The STM32F407 boat (Raspberry Pi + STM32F407, Rasp_Pi/main.py) in the central-Vietnam scene
-# (sim/worlds/vedc_central.sdf), with no ArduPilot: the F407 is sim/tools/f407_board_sim.py, which
+# (sim/worlds/vedc_central.sdf): the F407 is sim/tools/f407_board_sim.py, which
 # runs the firmware's heading PID and drives the buoy's thrusters and pods itself. The Pi code is
 # main.py as on the boat, with the boat's own settings (config/boat_stm32.yaml), its UART and LD14
 # behind pseudo-terminals.
@@ -23,9 +23,8 @@ DURATION="${DURATION:-120}"
 T="$SIM_DIR/stm32_central"
 rm -rf "$T"; mkdir -p "$T/models" "$T/worlds"
 
-# The buoy without its ArduPilot link: the F407 stand-in publishes the thrust and pod topics.
+# The buoy: the F407 stand-in publishes the thrust and pod topics.
 cp -r "$REPO/sim/models/vedc_buoy" "$T/models/"
-sed -i '/<plugin name="ArduPilotPlugin"/,/<\/plugin>/d' "$T/models/vedc_buoy/model.sdf"
 # The scene as the test uses it, in its own copy. Two fixed cameras for the record: one over the start of the channel looking down it, one close to
 # the person in the water looking back at the boat coming.
 python3 - "$REPO/sim/worlds/vedc_central.sdf" "$T/worlds/vedc_central.sdf" <<'EOF'

@@ -9,8 +9,7 @@
 
   Wind 2.5 m/s (upstream 5): a sheltered quarry lake, not the sea. Significant
   wave height grows with the square of the wind, about 0.5 m at 5 m/s, which
-  tossed the 8 kg catamaran hard enough for ArduPilot to refuse arming
-  ("Accels inconsistent").
+  tossed the 8 kg catamaran far harder than the boat sees on the lake.
 -->
 <sdf version="1.6">
   <model name="vedc_waves">
