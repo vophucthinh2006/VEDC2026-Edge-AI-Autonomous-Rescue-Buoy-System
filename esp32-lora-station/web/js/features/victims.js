@@ -65,7 +65,7 @@ function adminActions(v) {
   };
   button('Đã cứu', 'primary', () => onAction(v.vid, 'rescued'));
   if (v.status === 'claimed') button('Nhả', '', () => onAction(v.vid, 'release'));
-  const others = [...state.buoys.keys()].filter(id => id !== ownerOf(v) && state.buoys.get(id).link !== 'mavlink').sort();
+  const others = [...state.buoys.keys()].filter(id => id !== ownerOf(v)).sort();
   if (others.length) {
     const pick = document.createElement('select');
     pick.setAttribute('aria-label', 'Phao nhận vùng này');

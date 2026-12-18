@@ -643,7 +643,7 @@ const routeDone = (id, r) => { const d = downlinks.get(id); return !!(d && d.rev
 function onBuoyMessage(m) {
   const id = String(m.id || 'PHAO-01');
   const existed = state.buoys.get(id);
-  const prev = existed ? { fix: existed.fix, nav: existed.nav, victims: existed.victims, returning: isReturning(existed), routeDone: routeDone(id, existed.route) } : null;
+  const prev = existed ? { fix: existed.fix, victims: existed.victims, returning: isReturning(existed), routeDone: routeDone(id, existed.route) } : null;
   const b = existed || { hasPos: false, marker: null };
   const snapshot = (Number(m.age_s) || 0) > 0;   // bản phát lại lúc mở trang, không phải gói mới
   readBuoy(b, assumePosition(m));
@@ -656,10 +656,7 @@ function onBuoyMessage(m) {
   }
   if (downlinks.has(id)) renderSendStatus();
 
-  // MAVLink đến 1-2 gói/giây: lấy mẫu lịch sử mỗi 2 giây để 300 mẫu phủ được 10 phút vệt đi
-  const sampleDue = b.link !== 'mavlink' || !(b.lastSample > b.lastSeen - 2000);
-  if (!snapshot && sampleDue) {
-    b.lastSample = b.lastSeen;
+  if (!snapshot) {
     const s = { t: b.lastSeen };
     if (b.rssi !== null) { s.rssi = b.rssi; s.snr = b.snr; }
     if (m.fix === 1 && b.hasPos) { s.lat = b.lat; s.lon = b.lon; }
@@ -699,7 +696,6 @@ function onStationMessage(m) {
 
 function onHistoryMessage(m) {
   if (!Array.isArray(m.points)) return;
-  // Mẫu MAVLink không có RSSI nhưng có tọa độ: vẫn giữ để vẽ vệt di chuyển
   const pts = m.points.filter(p => Number.isFinite(p.t) && (Number.isFinite(p.rssi) || Number.isFinite(p.lat)));
   state.history.set(String(m.id), pts.slice(-300));
   updateTrail(String(m.id));
