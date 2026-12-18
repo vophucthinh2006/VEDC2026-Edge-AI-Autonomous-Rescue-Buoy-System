@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """RedgeSCUE Pi runtime for the STM32 controller. Run from this directory: python3 main.py
-(or ./run.sh stm32). rescue_main.py is the runtime for the Pixhawk boat.
+(or ./run.sh stm32).
 
 The Pi keeps the search route (modules/waypoints.py, the file of mission.file or --mission, or the
 dashboard's over LoRa) and decides what the boat does (modules/mission.py: IDLE, PATROL, FOLLOW,

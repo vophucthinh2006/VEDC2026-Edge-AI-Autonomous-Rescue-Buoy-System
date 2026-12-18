@@ -8,8 +8,7 @@ Surface Vehicles", J. Mar. Sci. Eng. 2022, 10, 2036 (papers/jmse-10-02036-v2.pdf
 potential field of section 3.2, the velocity obstacle of section 3.3 and the closest-point-of-
 approach gate of section 3.4. The paper avoids other boats whose position and velocity are known;
 here the obstacles are LiDAR returns and do not move, so their velocity is zero. Both are
-experiments (pi_steer.py, sim/tools/avoid_compare.sh): the Pixhawk boat avoids with the
-autopilot's own BendyRuler.
+experiments, kept beside BapfNavigator for comparison.
 """
 from __future__ import annotations
 

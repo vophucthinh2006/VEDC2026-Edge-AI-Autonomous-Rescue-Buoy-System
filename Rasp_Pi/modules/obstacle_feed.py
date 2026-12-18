@@ -1,19 +1,11 @@
-"""Obstacles for the autopilot's own avoidance: MAVLink OBSTACLE_DISTANCE, 72 sectors of 5 deg.
+"""Obstacles around the boat as 72 sectors of 5 deg, for the viewer's map.
 
-Two sources: LiDAR returns, and keep-out circles around people already attended, so the search
-pattern, once resumed, does not run through the person it just found. ArduPilot (OA_TYPE 1,
-PRX1_TYPE 2) bends the path around what is reported here and returns to the mission.
-
-The person the boat is going to, or holding next to, is taken out of the LiDAR data: reported as
-an obstacle they would make the autopilot stop short of the stand-off or back away from them.
+Two sources: LiDAR returns, and keep-out circles around people already attended. The person the
+boat is going to, or holding next to, is taken out of the LiDAR data.
 """
 from __future__ import annotations
 
-import logging
 import math
-import threading
-from time import monotonic, sleep
-from typing import Callable
 
 from modules.state_store import Snapshot, StateStore
 from utils.geometry import bearing_deg, haversine_m, signed_angle_deg
@@ -67,47 +59,3 @@ def lidar_fresh(scan_timestamp: float, now: float, stale_s: float | None) -> boo
     """Whether the obstacle list may be sent: always without a LiDAR (stale_s None), else only
     while its last revolution is recent."""
     return stale_s is None or now - scan_timestamp <= stale_s
-
-
-def position_known(snap: Snapshot) -> bool:
-    """Whether the autopilot knows where it is: a 3-D fix and a position from its EKF
-    (GLOBAL_POSITION_INT reads 0, 0 until the EKF has an origin). Before that, ArduPilot's
-    path planner has no location to plan from: SITL panics on an obstacle reported then
-    ("Location cannot be (0, 0, 0)"), with the boat left sitting still in AUTO."""
-    return snap.gps.fix >= 3 and (snap.gps.lat_deg != 0.0 or snap.gps.lon_deg != 0.0)
-
-
-class ObstacleFeed(threading.Thread):
-    def __init__(self, avoidance: dict, state: StateStore, stop_event: threading.Event,
-                 keep_outs: Callable[[], list[tuple[float, float]]], attending: Callable[[], tuple[float, float] | None],
-                 send: Callable[[list[int], int, int], None], lidar_stale_s: float | None = None) -> None:
-        super().__init__(name="obstacles", daemon=True)
-        self.a, self.state, self.stop, self.keep_outs, self.send = avoidance, state, stop_event, keep_outs, send
-        self.attending = attending
-        self.lidar_stale_s = lidar_stale_s       # None: no LiDAR fitted, the keep-outs alone are sent
-        self.log = logging.getLogger(__name__)
-
-    def run(self) -> None:
-        min_m, max_m = float(self.a["min_range_m"]), float(self.a["max_range_m"])
-        period = 1.0 / float(self.a["rate_hz"])
-        silent = False
-        while not self.stop.is_set():
-            snap = self.state.snapshot()
-            if not position_known(snap):
-                sleep(period)
-                continue
-            # A LiDAR that has stopped must not read as open water: say nothing, and the autopilot
-            # reports its proximity sensor as failed (and refuses to arm) instead.
-            stale = not lidar_fresh(snap.scan_timestamp, monotonic(), self.lidar_stale_s)
-            if stale and not silent:
-                if snap.scan_timestamp == 0.0:
-                    self.log.info("waiting for the first LiDAR scan before feeding the autopilot")
-                else:
-                    self.log.error("no LiDAR scan for %.1f s: obstacle feed stopped", self.lidar_stale_s)
-            elif silent and not stale:
-                self.log.info("LiDAR scans are back: obstacle feed resumed")
-            silent = stale
-            if not stale:
-                objects = objects_from(snap, list(self.keep_outs()), float(self.a["keep_out_radius_m"]), self.attending())
-                self.send(sectors(objects, min_m, max_m), int(min_m * 100), int(max_m * 100))
-            sleep(period)

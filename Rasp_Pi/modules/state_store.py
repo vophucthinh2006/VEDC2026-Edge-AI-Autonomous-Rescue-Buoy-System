@@ -18,7 +18,7 @@ class ImuState:
     imu_ok: bool = False
     overturned: bool = False
     timestamp: float = 0.0
-    mag_calib: int = 3   # BNO055 magnetometer 0..3 ($IMU 7th field); 3 when not reported (Pixhawk, older F407)
+    mag_calib: int = 3   # BNO055 magnetometer 0..3 ($IMU 7th field); 3 when not reported (older F407)
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,7 @@ class LeaderState:
 
 @dataclass(frozen=True)
 class VehicleState:
-    """Autopilot status (MAVLink link only): flight mode name, armed flag, current mission item,
+    """Vehicle status: mode name, armed flag, current mission item,
     number of the last mission item (0 unknown), distance and true bearing to the current mission
     waypoint (distance negative: unknown, or the item is not a waypoint)."""
     mode: str = ""
@@ -88,7 +88,7 @@ class VehicleState:
 
 @dataclass(frozen=True)
 class NavState:
-    """What the autopilot says about its own steering (MAVLink link only): the bearing it steers
+    """The steering the controller reports, if any: the bearing it steers
     right now, which its avoidance may have bent away from the waypoint, and the mission's
     waypoints as (item, lat, lon), for the viewer's map."""
     steer_bearing_deg: float | None = None

@@ -1,5 +1,4 @@
-"""Search the route, follow a person, back to the route: the STM32 boat's answer to the Pixhawk
-boat's AUTO / GUIDED / LOITER (modules/rescue.py).
+"""Search the route, follow a person, back to the route.
 
 SEARCH  the navigator goes to the route's waypoints.
 FOLLOW  somebody was seen in confirm_frames frames within confirm_s: the navigator goes to them

@@ -5,7 +5,7 @@ import inspect
 import threading
 import unittest
 
-MODULES = ["uart_comm", "helper_board", "ai_vision", "announcer", "lidar_serial", "viewer", "bt_manual"]
+MODULES = ["uart_comm", "ai_vision", "announcer", "lidar_serial", "viewer", "bt_manual"]
 
 
 class ThreadNamesTest(unittest.TestCase):
