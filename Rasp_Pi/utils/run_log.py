@@ -1,6 +1,5 @@
-"""What the Pi knows, one CSV line per write, for reading a run back afterwards: rescue_main.py --log once
-a second (logs/run_<date>_<time>.csv), main.py every AUTO loop with its $NAV command (logs/nav_*.csv,
-read by tools/lake_report.py)."""
+"""What the Pi knows, one CSV line per write, for reading a run back afterwards: main.py every AUTO loop
+with its $NAV command (logs/nav_*.csv, read by tools/lake_report.py)."""
 from __future__ import annotations
 
 import csv
@@ -20,7 +19,7 @@ COLUMNS = ("time", "t_s", "mode", "armed", "phase", "fix", "lat", "lon", "speed_
 
 
 def row(snap: Snapshot, now: float, started: float, phase: str, found: int, board: object | None, board_online: bool) -> dict:
-    """board: modules.helper_board.BoardState, or None without a helper board."""
+    """board: an object with battery_v, current_a, estop, alarm, lora_ok, or None without one."""
     target = snap.human_target if snap.human_target is not None and now - snap.human_target.timestamp <= 1.0 else None
     nearest = min((o.distance_m for o in snap.obstacles), default=None)
     out = {

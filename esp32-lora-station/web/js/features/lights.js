@@ -11,7 +11,7 @@ const bitOf = (mask, bit) => (Number.isInteger(mask) ? (mask >> bit) & 1 : null)
 
 export function renderLights(b, id) {
   const box = $('d-lights');
-  box.hidden = !b || b.link === 'mavlink';   // thuyền Pixhawk không có hai relay này
+  box.hidden = !b;
   if (box.hidden) return;
   const want = state.lights.get(id) ?? null;
   const admin = state.role === 'admin';

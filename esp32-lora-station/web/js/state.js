@@ -84,11 +84,6 @@ export function buoyStatus(id, b) {
   const cap = state.capsizedAt.get(id);
   if (cap && Date.now() - cap < CAPSIZE_SHOW_SEC * 1000) return 'capsized';
   if (b.hold === true) return 'stopped';
-  if (b.nav) {   // Pixhawk over MAVLink: the autopilot mode says it
-    if (b.nav.mode_name === 'RTL') return 'returning';
-    if (b.nav.mode_name === 'HOLD') return 'stopped';
-    return b.nav.armed ? 'patrol' : 'idle';
-  }
   if (isReturning(b) || isGoingHome(id)) return 'returning';
   // The F407 reports mode A only while the Pi is driving it (a fresh NAV AUTO and heartbeat); without a
   // route, or with main.py not running, it stands still in mode S
@@ -109,7 +104,7 @@ export function signalOf(b) {
   if (age > STALE_SEC) return 'lost';
   const levels = ['weak', 'fair', 'strong'];
   let lvl;
-  if (b.rssi === null) lvl = 2;   // MAVLink bridge has no RSSI: only freshness is known
+  if (b.rssi === null) lvl = 2;   // snapshot without signal values: only freshness is known
   else if (b.rssi < -110 || b.snr < 0) lvl = 0;
   else if (b.rssi >= -90 && b.snr >= 5) lvl = 2;
   else lvl = 1;
@@ -122,10 +117,9 @@ export function signalOf(b) {
 export const isStationary = b => state.diag.get(b.id)?.reason === 'stationary'
   || (b.imuOk === false && b.roll === 0 && b.pitch === 0 && b.yaw === 0 && b.targetYaw === null);
 
-// Battery percent from the STM32 beacon or the MAVLink nav group, or null
+// Battery percent from the STM32 beacon, or null
 export function batteryOf(b) {
   if (Number.isInteger(b.battery)) return b.battery;
-  if (b.nav && b.nav.batt_pct >= 0) return b.nav.batt_pct;
   return fakeBattery(b);
 }
 
@@ -144,23 +138,18 @@ function fakeBattery(b) {
 // Ground speed in m/s, or null
 export function speedOf(b) {
   if (Number.isFinite(b.speed)) return b.speed;
-  if (b.nav && Number.isFinite(b.nav.gs)) return b.nav.gs;
   return null;
 }
 
-// The fields of one buoy message (the Hub's broadcast of a beacon or a MAVLink frame) onto b, the buoy's
+// The fields of one buoy message (the Hub's broadcast of a beacon) onto b, the buoy's
 // record in state.buoys. Shared by the admin console and the guest page; side effects stay with them.
 export function readBuoy(b, m) {
   b.id = m.id;
   b.assumed = m.assumed === true;   // placed at the judges' demo position (features/demo.js assumePosition)
   b.fix = m.fix;
-  // Cầu nối MAVLink không đi qua LoRa nên không có RSSI/SNR: để null
-  b.link = m.link === 'mavlink' ? 'mavlink' : 'lora';
   b.rssi = Number.isFinite(m.rssi) ? m.rssi : null;
   b.snr = Number.isFinite(m.snr) ? m.snr : null;
   b.lastSeen = Date.now() - (Number(m.age_s) || 0) * 1000;
-  // Nhóm điều hướng (ARMED, chế độ, tốc độ, ga, waypoint, pin, GPS) chỉ có ở MAVLink
-  b.nav = m.nav && typeof m.nav === 'object' ? m.nav : null;
   // Số người phao đã báo phát hiện (bản STM32, qua LoRa); gói không có trường này thì giữ số cũ
   if (Number.isInteger(m.victims)) b.victims = m.victims;
   // Hướng đi và tốc độ theo GPS, % pin, trạng thái thật hai đèn, cờ dừng (bản STM32); gói không có thì để trống
@@ -170,9 +159,9 @@ export function readBuoy(b, m) {
   b.lights = Number.isInteger(m.lights) ? m.lights : null;
   b.hold = m.hold === 1 ? true : m.hold === 0 ? false : null;
   // Tiến độ nhận lộ trình gửi qua LoRa (bản STM32). Beacon LoRa không có w= là phao không giữ lộ trình
-  // nào (F407 vừa khởi động lại); bản tin MAVLink không bao giờ có nhóm này nên giữ trạng thái cũ
+  // nào (F407 vừa khởi động lại)
   if (m.route && Number.isInteger(m.route.rev)) b.route = { rev: m.route.rev, have: m.route.have, pi: m.route.pi };
-  else if (b.link === 'lora') b.route = null;
+  else b.route = null;
   const attitudeValid = [m.roll, m.pitch, m.yaw, m.target_yaw, m.imu_ok, m.calib, m.seq].every(Number.isFinite) && ['A', 'M', 'S', 'R'].includes(m.mode);
   if (attitudeValid) {
     b.hasAttitude = true;

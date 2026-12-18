@@ -238,7 +238,7 @@ class Viewer(threading.Thread):
         self.a, self.fov = avoidance, float(camera["horizontal_fov_deg"])
         self.camera_view, self.keep_outs, self.attending, self.phase = camera_view, keep_outs, attending, phase
         self.period = 1.0 / rate_hz
-        self.decision = decision                # RescueMission.describe() and the point aimed at; None: no rescue logic
+        self.decision = decision                # status lines and the point aimed at; None: no mission logic
         self.memory = WorldMemory()
         self.log = logging.getLogger(__name__)
         self._jpeg = b""

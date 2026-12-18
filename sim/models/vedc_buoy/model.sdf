@@ -14,12 +14,7 @@
     front (centre)          bidirectional thruster on a pod that steers the
                             opposite way to the rear ones (four-wheel style)
 
-  ArduPilot outputs (params/vedc_buoy.parm), control channel = SERVOn - 1:
-    SERVO1 ThrottleLeft  (73) -> rear left thrust
-    SERVO2 GroundSteering(26) -> both rear pods
-    SERVO3 ThrottleRight (74) -> rear right thrust
-    SERVO4 Throttle      (70) -> front thrust, 1500 us = stop
-    SERVO5 GroundSteering(26), reversed -> front pod
+  The F407 stand-in (sim/tools/stm32_board_sim.py) drives the thrust and pod topics below.
 
   From the team: 15 kg all up, 12 V 5600 mAh battery, DS51150-12V pod servos
   (0.21 s per 60 deg at 12 V), SG90 camera pan servo, OV9726 camera, Pi 4.
@@ -432,79 +427,5 @@
       </hydrodynamics>
     </plugin>
 
-    <!--
-      ArduPilot link. A COMMAND control publishes (pwm_norm + offset) * multiplier
-      on cmd_topic, pwm_norm = (pwm - servo_min) / (servo_max - servo_min).
-      offset -0.5 makes 1500 us the zero.
-    -->
-    <plugin name="ArduPilotPlugin" filename="ArduPilotPlugin">
-      <fdm_addr>127.0.0.1</fdm_addr>
-      <fdm_port_in>9002</fdm_port_in>
-      <connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>
-      <lock_step>1</lock_step>
-      <gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>
-      <modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 0</modelXYZToAirplaneXForwardZDown>
-      <imuName>base_link::imu_sensor</imuName>
-
-      <!-- SERVO1 ThrottleLeft: +-15 N -->
-      <control channel="0">
-        <jointName>prop_rear_left_joint</jointName>
-        <multiplier>30</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/prop_rear_left_joint/cmd_thrust</cmd_topic>
-      </control>
-      <!-- SERVO2 GroundSteering: rear pods, +-45 deg; positive (bow right) turns them anticlockwise -->
-      <control channel="1">
-        <jointName>pod_rear_left_joint</jointName>
-        <multiplier>1.5708</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/pod_rear_left_joint/cmd_pos</cmd_topic>
-      </control>
-      <control channel="1">
-        <jointName>pod_rear_right_joint</jointName>
-        <multiplier>1.5708</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/pod_rear_right_joint/cmd_pos</cmd_topic>
-      </control>
-      <!-- SERVO3 ThrottleRight: +-15 N -->
-      <control channel="2">
-        <jointName>prop_rear_right_joint</jointName>
-        <multiplier>30</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/prop_rear_right_joint/cmd_thrust</cmd_topic>
-      </control>
-      <!-- SERVO4 Throttle: front motor, +-10 N, 1500 us stop -->
-      <control channel="3">
-        <jointName>prop_front_joint</jointName>
-        <multiplier>20</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/prop_front_joint/cmd_thrust</cmd_topic>
-      </control>
-      <!-- SERVO5 GroundSteering reversed: front pod, opposite to the rear ones -->
-      <control channel="4">
-        <jointName>pod_front_joint</jointName>
-        <multiplier>1.5708</multiplier>
-        <offset>-0.5</offset>
-        <servo_min>1000</servo_min>
-        <servo_max>2000</servo_max>
-        <type>COMMAND</type>
-        <cmd_topic>/model/vedc_buoy/joint/pod_front_joint/cmd_pos</cmd_topic>
-      </control>
-    </plugin>
   </model>
 </sdf>

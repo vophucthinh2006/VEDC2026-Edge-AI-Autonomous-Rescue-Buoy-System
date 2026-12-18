@@ -1,17 +1,11 @@
-# Overrides on top of settings.yaml for the Gazebo + ArduPilot simulator (sim/run_boat.sh):
-#   python3 rescue_main.py --overlay config/sim.yaml
-mavlink:
-  # SITL's SERIAL2, the simulated TELEM2: the Pi sits where it does on the boat, and the
-  # autopilot forwards its reports to the ground station like the real one does.
-  url: tcp:127.0.0.1:5763
-  baud: 0
+# Overrides on top of settings.yaml for the Gazebo simulator (sim/run_boat.sh), before
+# config/boat_stm32.yaml.
 camera:
   source: gazebo
   gazebo_topic: /vedc_buoy/camera
   pan_topic: /model/vedc_buoy/joint/camera_pan_joint/cmd_pos
-  # The Pixhawk boat (rescue_main.py) publishes the pan joint itself and has no tilt. The F407 boat
-  # (main.py, config/boat_stm32.yaml loaded after this) turns the gimbal on: the F407 stand-in then
-  # drives camera_tilt_joint as well (sim/tools/f407_board_sim.py).
+  # config/boat_stm32.yaml, loaded after this, turns the gimbal on: the F407 stand-in then drives
+  # camera_tilt_joint as well (sim/tools/stm32_board_sim.py).
   tilt_enabled: false
   scan:
     mode: sweep
@@ -39,11 +33,3 @@ camera:
   # utility pole of the flood scene, a few metres off to the side, was taken for the range of the
   # person on the roof 9 m away, and the boat reported them next to the pole.
   lidar_association_half_angle_deg: 3.0
-lidar:
-  source: gazebo
-  gazebo_topic: /vedc_buoy/lidar
-# For rescue.detector: simulated. The victim of sim/worlds/vedc_lake.sdf (32 m east, 8 m north of home).
-sim:
-  detect_range_m: 5.0         # the real model holds 0.6 confidence out to about 4-6 m with the 60 deg lens
-  victims:
-    - [10.8835099, 106.7963117]

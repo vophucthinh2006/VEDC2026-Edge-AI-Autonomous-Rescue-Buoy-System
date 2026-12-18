@@ -7,11 +7,7 @@ import { sanitizeDiag } from "./telemetry.js";
 
 const MAX_BUOYS = 50;
 const MAX_HISTORY = 300;   // số mẫu RSSI/SNR/vị trí giữ cho mỗi phao
-// LoRa đến 5 giây một gói, cầu nối MAVLink thì 1-2 gói mỗi giây. Gói MAVLink vẫn được phát
-// realtime, nhưng chỉ ghi kho và lịch sử tối đa mỗi PERSIST_MS một lần cho mỗi phao, để số
-// lần ghi Durable Object không vượt hạn mức miễn phí (khoảng 100 nghìn dòng mỗi ngày).
 // Gói LoRa luôn được ghi: ESP32 xếp hàng khi mất mạng rồi gửi dồn, mỗi gói là một mẫu thật.
-const PERSIST_MS = 5000;
 const EMPTY_MISSION = { rev: 0, waypoints: [], poly: [], spacing: 10, angle: null, speed: 1.5 };
 const MAX_VICTIMS = 200;
 const MAX_ALERTS = 50;
@@ -102,7 +98,6 @@ export class Hub extends DurableObject {
   dlRev = null;     // rev của lần gửi gần nhất, một bộ đếm chung cho mọi phao như trước
   station = undefined;   // { msg, t } vị trí GPS trạm bờ; undefined = chưa tải, null = chưa có
   hist = {};        // id -> [{ t, rssi, snr, lat?, lon? }], mỗi phao một khóa lưu trữ `h:<id>`
-  persistedAt = {}; // id -> thời điểm ghi kho gần nhất (chỉ trong bộ nhớ)
   // Người phát hiện và cảnh báo: { victims: [{ vid, buoy, lat, lon, risk, conf, first_at, last_at }],
   // alerts: [{ type, buoy, seq, at, lat, lon, ... }], seen: id -> [{ seq, type, t }], vid }
   events = null;
@@ -193,7 +188,7 @@ export class Hub extends DurableObject {
     let changed = false;
     for (const [id, b] of Object.entries(buoys)) {
       const age = now - b.t;
-      if (age <= LOST_MS || age > LOST_WINDOW_MS || lost[id] || b.msg.link === "mavlink") continue;
+      if (age <= LOST_MS || age > LOST_WINDOW_MS || lost[id]) continue;
       lost[id] = now;
       changed = true;
       const ev = await this.loadEvents();
@@ -234,7 +229,7 @@ export class Hub extends DurableObject {
     const bearing = await this.waterBearing(st.msg, now);
     const out = {};
     for (const [id, b] of Object.entries(await this.loadBuoys())) {
-      if (now - b.t > LOST_WINDOW_MS || b.msg.link === "mavlink") continue;
+      if (now - b.t > LOST_WINDOW_MS) continue;
       const slot = homeSlot(id);
       if (slot !== 0 && bearing === null) continue;
       const p = homePoint(st.msg, bearing ?? 0, slot);
@@ -731,7 +726,7 @@ export class Hub extends DurableObject {
       const now = Date.now();
       const buoys = await this.loadBuoys();
       const targets = Array.isArray(ids) ? ids
-        : Object.keys(buoys).filter(id => now - buoys[id].t < FLEET_RECENT_MS && buoys[id].msg.link !== "mavlink");
+        : Object.keys(buoys).filter(id => now - buoys[id].t < FLEET_RECENT_MS);
       for (const id of targets) {
         if (action === "hold" || action === "resume") await this.setHold(id, action === "hold", by);
         if (action === "return") await this.setRet(id, true, by);
@@ -849,16 +844,12 @@ export class Hub extends DurableObject {
       const stored = msg.fix === 0 && prev && (prev.fix === 1 || prev.lat !== undefined)
         ? { ...msg, lat: prev.lat, lon: prev.lon, fix_lost: 1 } : msg;
       buoys[msg.id] = { msg: stored, t: now };
-      if (msg.link !== "mavlink" || now - (this.persistedAt[msg.id] || 0) >= PERSIST_MS) {
-        this.persistedAt[msg.id] = now;
-        const points = await this.loadHistory(msg.id);
-        const sample = { t: now };
-        if (msg.rssi !== undefined) { sample.rssi = msg.rssi; sample.snr = msg.snr; }
-        if (msg.fix === 1) { sample.lat = msg.lat; sample.lon = msg.lon; }
-        points.push(sample);
-        if (points.length > MAX_HISTORY) points.splice(0, points.length - MAX_HISTORY);
-        await this.ctx.storage.put({ buoys, ["h:" + msg.id]: points });
-      }
+      const points = await this.loadHistory(msg.id);
+      const sample = { t: now, rssi: msg.rssi, snr: msg.snr };
+      if (msg.fix === 1) { sample.lat = msg.lat; sample.lon = msg.lon; }
+      points.push(sample);
+      if (points.length > MAX_HISTORY) points.splice(0, points.length - MAX_HISTORY);
+      await this.ctx.storage.put({ buoys, ["h:" + msg.id]: points });
       this.broadcast({ ...msg, age_s: 0 });
       const all = await this.loadDownlinks();
       const dl = all[msg.id];

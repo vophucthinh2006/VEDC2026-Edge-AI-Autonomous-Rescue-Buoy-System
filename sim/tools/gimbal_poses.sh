@@ -13,9 +13,8 @@ export GZ_PARTITION=vedc_gimbal_poses
 T="$SIM_DIR/gimbal_poses"
 rm -rf "$T"; mkdir -p "$T/models" "$T/worlds" "$OUT"
 
-# No ArduPilot and nobody driving: the buoy floats where it is put.
+# Nobody driving: the buoy floats where it is put.
 cp -r "$REPO/sim/models/vedc_buoy" "$T/models/"
-sed -i '/<plugin name="ArduPilotPlugin"/,/<\/plugin>/d' "$T/models/vedc_buoy/model.sdf"
 python3 - "$REPO/sim/worlds/vedc_central.sdf" "$T/worlds/vedc_central.sdf" <<'EOF'
 import math, sys
 bx, by, yaw = 52.0, 1.5, -math.pi / 2          # 8 m north of the person on the roof, facing them

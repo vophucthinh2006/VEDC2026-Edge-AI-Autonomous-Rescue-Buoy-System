@@ -1,7 +1,7 @@
 """Settings of the Pi runtimes: config/settings.yaml, with overlay files laid on top of it.
 
-The two boats share settings.yaml; what differs between them lives in config/boat_pixhawk.yaml and
-config/boat_stm32.yaml (run.sh adds the right one), and the simulator adds config/sim*.yaml.
+What only the boat needs lives in config/boat_stm32.yaml (run.sh adds it), and the simulator adds
+config/sim*.yaml.
 """
 from __future__ import annotations
 

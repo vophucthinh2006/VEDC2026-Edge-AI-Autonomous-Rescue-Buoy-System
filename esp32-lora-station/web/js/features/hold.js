@@ -10,7 +10,7 @@ let onSet = () => {};
 
 export function renderHold(b, id) {
   const box = $('d-hold');
-  box.hidden = !b || b.link === 'mavlink';   // thuyền Pixhawk dừng bằng chế độ HOLD của autopilot
+  box.hidden = !b;
   if (box.hidden) return;
   const want = state.hold.has(id) ? state.hold.get(id) : null;
   const have = typeof b.hold === 'boolean' ? b.hold : null;

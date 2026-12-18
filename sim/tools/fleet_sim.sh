@@ -66,10 +66,9 @@ export VEDC_STATION_POS="${VEDC_STATION_POS:-10.883438,106.795745}"
 read -r -a STARTS <<< "${FLEET_STARTS:-0,0,90 -3,4,90 -3,-4,90 -6,0,90}"
 
 rm -rf "$RUN"; mkdir -p "$RUN/models" "$RUN/worlds"
-# The buoy without its ArduPilot link, once per boat: vedc_buoy for PHAO-01, vedc_buoy_n for the others,
+# The buoy once per boat: vedc_buoy for PHAO-01, vedc_buoy_n for the others,
 # each with topics of its own. The meshes stay those of model://vedc_buoy.
 cp -r "$VEDC_SIM_REPO/models/vedc_buoy" "$RUN/models/"
-sed -i '/<plugin name="ArduPilotPlugin"/,/<\/plugin>/d' "$RUN/models/vedc_buoy/model.sdf"
 model_of() { [ "$1" = 1 ] && echo vedc_buoy || echo "vedc_buoy_$1"; }
 for n in $(seq 2 "$BOATS"); do
     m="$(model_of "$n")"

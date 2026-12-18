@@ -74,37 +74,6 @@ camera:
     sweep_rate_deg_s: 30
     modes: ["AUTO"]
 
-mavlink:
-  url: "COM3"
-  baud: 921600
-
-rescue:
-  search_mode: AUTO
-  hold_mode: LOITER
-  after_hold: AUTO
-  confirm_s: 1.0
-  confirm_frames: 3
-  confirm_gap_s: 1.0
-  hold_s: 20.0
-  lost_s: 5.0
-  arrive_m: 0.5
-  revisit_radius_m: 2.0
-  same_person_range_m: 3.0
-  goto_period_s: 1.0
-  stall_s: 10.0
-  hold_clear_m: 1.5
-  hold_clear_within_m: 3.0
-  hold_min_m: 0.9
-  blocked_s: 20.0
-  blocked_within_m: 6.0
-  blocked_obstacle_m: 4.0
-  blocked_clear_m: 1.5
-  blocked_clear_s: 3.0
-  blocked_far_s: 120.0
-  blocked_arrived_m: 2.5
-  blocked_last_mode: HOLD
-  detector: camera
-
 avoidance:
   rate_hz: 5.0
   min_range_m: 0.15

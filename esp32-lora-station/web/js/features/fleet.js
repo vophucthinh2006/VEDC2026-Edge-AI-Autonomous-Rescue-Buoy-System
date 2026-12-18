@@ -119,7 +119,7 @@ function routeText(id) {
 
 // Các phao kế hoạch dùng: những phao được tích, hoặc mọi phao còn liên lạc
 function planIds() {
-  const live = [...state.buoys.entries()].filter(([, b]) => !isStale(b) && b.link !== 'mavlink').map(([id]) => id).sort();
+  const live = [...state.buoys.entries()].filter(([, b]) => !isStale(b)).map(([id]) => id).sort();
   const picked = [...fleet.picked].filter(id => state.buoys.has(id)).sort();
   return picked.length ? picked : live;
 }
@@ -127,7 +127,7 @@ function planIds() {
 let sig = '';
 export function renderFleet() {
   if (!ctx) return;
-  const ids = [...state.buoys.keys()].filter(id => state.buoys.get(id).link !== 'mavlink').sort();
+  const ids = [...state.buoys.keys()].sort();
   const rows = ids.map(id => {
     const b = state.buoys.get(id), st = buoyStatus(id, b), t = fleet.tasks.get(id);
     return { id, st, batt: batteryOf(b), lost: fleet.lost.has(id) || st === 'lost', task: t ? (TASK_TEXT[t.kind] || TASK_TEXT.idle)(t) : 'Chờ lệnh',

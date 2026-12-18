@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Record what the Pi sees during a simulator test: frames of the viewer's MJPEG stream
-(Rasp_Pi/modules/viewer.py, rescue_main.py --viewer PORT) saved as JPEG files.
+(Rasp_Pi/modules/viewer.py, main.py --viewer PORT) saved as JPEG files.
 
     python3 sim/tools/capture_view.py --port 8091 --out shots/ --every 2 --duration 300
 

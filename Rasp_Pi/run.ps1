@@ -24,17 +24,12 @@ if (Test-Path "config\win.yaml") {
 }
 
 switch ($Mode.ToLower()) {
-    "pixhawk" {
-        Write-Host "Starting rescue_main.py (Pixhawk Mode)..." -ForegroundColor Cyan
-        python rescue_main.py @WinOverlay @ExtraArgs
-    }
     "stm32" {
         Write-Host "Starting main.py (STM32 Mode)..." -ForegroundColor Cyan
         python main.py @WinOverlay @ExtraArgs
     }
     default {
-        Write-Host "Usage: .\run.ps1 [pixhawk|stm32] [options]" -ForegroundColor Red
+        Write-Host "Usage: .\run.ps1 stm32 [options]" -ForegroundColor Red
         Write-Host "Example: .\run.ps1 stm32 --no-lidar"
-        Write-Host "Example: .\run.ps1 pixhawk --viewer"
     }
 }

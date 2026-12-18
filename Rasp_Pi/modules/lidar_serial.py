@@ -1,8 +1,8 @@
-"""The LiDAR on one of the Pi's UARTs (LDS-008 or LD14), for both runtimes.
+"""The LiDAR on one of the Pi's UARTs (LDS-008 or LD14).
 
 Every revolution is turned to the boat's frame (bearing from the bow, clockwise) and handed to
 to_obstacles, which decides what an obstacle is: clusters for the Pi's own potential field
-(main.py), one per ray for the autopilot's avoidance (rescue_main.py). A revolution with nothing
+(main.py). A revolution with nothing
 in range still refreshes the state store, so "no obstacle" and "no LiDAR" stay apart: the decoders
 pass a reading that saw nothing on as distance 0, intensity 0, which to_obstacles leaves out.
 """

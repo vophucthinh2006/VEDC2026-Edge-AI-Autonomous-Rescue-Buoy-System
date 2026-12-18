@@ -15,20 +15,17 @@ export GZ_IP=127.0.0.1
 export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"   # llvmpipe on a machine without a GPU
 export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
 
-# ArduPilot SITL tools (sim_vehicle.py, MAVProxy) from install-prereqs.
+# The Python environment of the simulator (ai-edge-litert for the detector, on top of the system
+# packages). Named after where it first came from, ArduPilot's install-prereqs.
 if [ -f "$HOME/venv-ardupilot/bin/activate" ]; then source "$HOME/venv-ardupilot/bin/activate"; fi
-export PATH="$SIM_DIR/ardupilot/Tools/autotest:$PATH"
 
 # Models and worlds: ours first so they win over upstream ones of the same name.
 export GZ_SIM_RESOURCE_PATH="$VEDC_SIM_REPO/models:$VEDC_SIM_REPO/worlds:\
-$SIM_DIR/ardupilot_gazebo/models:$SIM_DIR/ardupilot_gazebo/worlds:\
-$SIM_DIR/SITL_Models/Gazebo/models:$SIM_DIR/SITL_Models/Gazebo/worlds:\
 $SIM_DIR/asv_wave_sim/gz-waves-models/models:\
 $SIM_DIR/asv_wave_sim/gz-waves-models/world_models:\
 $SIM_DIR/asv_wave_sim/gz-waves-models/worlds${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 
-# System plugins: ArduPilot JSON link and the wave / hydrodynamics plugins.
-export GZ_SIM_SYSTEM_PLUGIN_PATH="$SIM_DIR/ardupilot_gazebo/build:\
-$SIM_DIR/wave_ws/install/lib${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
+# System plugins: the wave / hydrodynamics plugins.
+export GZ_SIM_SYSTEM_PLUGIN_PATH="$SIM_DIR/wave_ws/install/lib${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
 export GZ_GUI_PLUGIN_PATH="$SIM_DIR/asv_wave_sim/gz-waves/src/gui/plugins/waves_control/build${GZ_GUI_PLUGIN_PATH:+:$GZ_GUI_PLUGIN_PATH}"
 if [ -f "$SIM_DIR/wave_ws/install/setup.bash" ]; then source "$SIM_DIR/wave_ws/install/setup.bash"; fi

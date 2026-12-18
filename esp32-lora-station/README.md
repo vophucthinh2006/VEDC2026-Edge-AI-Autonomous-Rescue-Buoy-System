@@ -42,10 +42,8 @@ esp32-lora-station/
 │   ├── js/state.js          trạng thái dùng chung + bus sự kiện, đọc gói tin phao, mức nguy hiểm, vùng LoRa
 │   ├── js/util/             geo.js (khoảng cách, phương vị, hướng 8 chữ), format.js
 │   ├── js/features/         telemetry (thẻ phao), victims (người cần cứu, chú giải), timeline (dòng sự kiện),
-│   │                        search (tìm địa chỉ), hold, lights, mapfx (thang tỷ lệ, vệt),
-│   │                        hud (HUD Pixhawk, giữ code nhưng đang ẩn)
+│   │                        search (tìm địa chỉ), hold, lights, mapfx (thang tỷ lệ, vệt)
 │   └── dev/mock.js          Phao giả chuyển động cho ?mock, không được deploy (.assetsignore)
-├── tools/mavlink_bridge.py  Cầu nối MAVLink -> /api/ingest (giả lập ArduPilot, sau này Pixhawk thật)
 └── cloud/                   Cloudflare Worker
     ├── src/worker.js        Định tuyến, phân quyền, kiểm tra dữ liệu
     ├── src/auth.js          Xác minh ID token Google, phiên cookie ký HMAC
@@ -142,7 +140,7 @@ Hành vi firmware:
 Giao diện với phao giả, không cần backend: `?mock` (admin giả) hoặc `?mock=guest` (khách giả). Bản giả có đủ nhãn
 trạng thái: PHAO-01 đang tuần tra (có hướng đi GPS, pin, đèn, gửi lộ trình thì thấy "đang nhận k/n" rồi "đã nhận"),
 PHAO-02 quay về trạm từng đợt và bị lật sau khoảng 18 giây, PHAO-03 chờ lộ trình rồi mất tín hiệu sau khoảng 36 giây,
-PHAO-04 đã dừng (tín hiệu yếu, pin 17 %), SIM-01 báo qua MAVLink. Trong 35 giây đầu có người đủ bốn mức nguy hiểm và
+PHAO-04 đã dừng (tín hiệu yếu, pin 17 %). Trong 35 giây đầu có người đủ bốn mức nguy hiểm và
 một lần bấm xác nhận. Tìm địa chỉ trả kết quả giả (thử "chợ lớn", "lê thị riêng", "ninh kiều" để thấy trường hợp không có phao).
 ```powershell
 cd web
@@ -212,30 +210,6 @@ Lệnh đèn (`POST /api/lights`) lưu riêng cho từng phao (khóa `lights`), 
 trạm gửi lại lộ trình đã giao. Trạm đọc lệnh trong `GET /api/downlink` (trường `lights`) và phát xuống phao; phao báo
 trạng thái thật trong `lights` của beacon. Lệnh giữ nguyên tới khi admin đổi, nên phao khởi động lại vẫn được bật lại đèn.
 
-### Nguồn MAVLink (cầu nối, giả lập)
-
-`tools/mavlink_bridge.py` đọc MAVLink của ArduPilot và gửi cùng định dạng, với `"link":"mavlink"`,
-**không có** `rssi`/`snr` (không đi qua LoRa) và thêm nhóm `nav` cho HUD:
-```json
-{"id":"SIM-01","link":"mavlink","fix":1,"lat":10.883438,"lon":106.796019,"roll":1.2,"pitch":-0.4,"yaw":91.3,
- "target_yaw":90.0,"mode":"A","imu_ok":1,"calib":3,"seq":42,"raw":"MAV GUIDED ARMED gs=1.4 hdg=91",
- "nav":{"armed":1,"mode_name":"GUIDED","gs":1.42,"thr":38,"wp_dist":18.4,"wp_seq":0,"batt_v":12.6,"batt_pct":100,"sats":10,"hdop":1.2}}
-```
-- `mode` A/M/S suy từ chế độ ArduPilot (AUTO/GUIDED/RTL/LOITER… là A, HOLD hoặc chưa arm là S, còn lại M).
-- `calib` không có nghĩa BNO055 ở đây: 3 khi EKF có cả tư thế lẫn vị trí tuyệt đối, ngược lại 0.
-- `wp_dist` = -1 khi không đi theo đích, `batt_pct` = -1 khi không biết.
-- Cloud kiểm tra miền từng trường; nhóm `nav` hỏng thì chỉ bỏ nhóm đó (`nav_bad:1`).
-- Gói MAVLink đến 1–2 lần/giây: vẫn phát realtime từng gói, nhưng chỉ ghi kho và lịch sử **mỗi 5 giây**
-  một lần cho mỗi phao (giới hạn số lần ghi Durable Object). Gói LoRa vẫn ghi từng gói như cũ.
-
-Chạy cầu nối (trong WSL, nơi có pymavlink), giả lập đang chạy bằng `sim/run_boat.sh` (MAVProxy phát
-sẵn ra cổng 14551):
-```bash
-export VEDC_INGEST_TOKEN=...     # bằng INGEST_TOKEN của Worker
-python3 tools/mavlink_bridge.py --url http://127.0.0.1:8787/api/ingest --id SIM-01
-```
-Đổi `--url` sang địa chỉ Worker trên Cloudflare để mọi người cùng xem.
-
 Server → trình duyệt (`/ws`): cùng định dạng, thêm `age_s` (giây kể từ lúc server nhận). Khi mở trang,
 server phát lại vị trí cuối của từng phao rồi bản tin lộ trình `{"type":"mission","rev":N,...}`.
 Mỗi lần admin lưu, mọi trình duyệt nhận lại bản tin `mission` mới (bản của chính tab vừa lưu bị bỏ qua nhờ `cid`).
@@ -273,8 +247,6 @@ Nền tối cố định, chữ Be Vietnam Pro, một màu nhấn cyan, icon Pho
   trước, kèm khoảng cách và hướng ("1.2 km về hướng Đông Bắc"), nhãn trạng thái, nút "Xem trên bản đồ", và số người cần
   cứu gần đó. Không có phao nào thì báo "Chưa có phao trong bán kính x km. Phao gần nhất: … (y km)". Khoảng cách tính
   trong trình duyệt từ dữ liệu phao mà khách vốn đã thấy.
-- **Pixhawk/MAVLink:** HUD kiểu Mission Planner (`js/features/hud.js`) vẫn giữ trong code nhưng đang ẩn
-  (`SHOW_MAV_HUD` trong `telemetry.js`). Thuyền Pixhawk vẫn có nhãn trạng thái theo chế độ autopilot (RTL, HOLD, armed).
 - **Lịch sử ở server:** mỗi phao lưu 300 mẫu gần nhất `{t, rssi, snr, lat?, lon?}` (khóa `h:<id>` trong Durable Object).
   Khi mở WebSocket server gửi `{"type":"history","id":...,"points":[...]}` trước bản tin `mission`, nên khách mở trang vẫn thấy vệt.
 - Chỉ hiển thị dữ liệu thật của hệ thống; không nội suy chuyển động khi mất gói.
@@ -309,5 +281,4 @@ RST->GPIO9       DIO0->GPIO8
 - Gửi lộ trình xuống phao STM32 qua LoRa: admin bấm "Gửi tới phao", trạm hỏi `GET /api/downlink` mỗi 5 giây và trả lời
   mỗi beacon của phao bằng một khung `RTE` (4 điểm). Phao báo tiến độ trong trường `w=` của beacon, dashboard hiện
   một dòng "đang chờ phao nhận", "đang nhận k/n", "đã nhận đủ, đang chuyển cho máy tính trên phao" rồi "Phao đã nhận lộ trình". Chi tiết: [docs/lora-route-downlink.md](../docs/lora-route-downlink.md).
-  Phao Pixhawk không nhận qua đường này (lộ trình của nó nạp bằng Mission Planner).
 - WiFi và mật khẩu cũ (`khanh tran`) đã nằm trong lịch sử git; nếu là mạng thật thì nên đổi mật khẩu.

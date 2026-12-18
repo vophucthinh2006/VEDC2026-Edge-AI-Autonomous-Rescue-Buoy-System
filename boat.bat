@@ -1,21 +1,16 @@
 @echo off
 rem ============================================================
-rem  One name picks everything of one of the two boats.
+rem  Build, flash, deploy, run and test the boat (Raspberry Pi + STM32F407, firmware in STM32F4\).
 rem
-rem  Usage: boat <pixhawk|stm32> <build|flash|deploy|run|test> [options]
-rem
-rem    pixhawk : Raspberry Pi + Pixhawk + STM32F103   (firmware in STM32F103\)
-rem    stm32   : Raspberry Pi + STM32F407             (firmware in STM32F4\)
+rem  Usage: boat stm32 <build|flash|deploy|run|test> [options]
 rem
 rem    build   : that firmware's own build.bat   [Debug|Release] [clean]
 rem    flash   : that firmware's own flash.bat   [Debug|Release]
 rem    deploy  : copy Rasp_Pi\ to the Pi over SSH and make this boat the
 rem              one its run.sh starts
 rem    run     : start the Pi program of this boat over SSH; options go to
-rem              run.sh, e.g.  boat pixhawk run --viewer
-rem    test    : the Pi unit tests and that firmware's host tests,
-rem              plus for "pixhawk test sim" the rescue scenario in the
-rem              simulator (WSL, a few minutes)
+rem              run.sh, e.g.  boat stm32 run --viewer
+rem    test    : the Pi unit tests and that firmware's host tests
 rem
 rem  The Pi's address comes from boat.local.cmd (copy boat.local.example.cmd).
 rem ============================================================
@@ -25,7 +20,7 @@ set "ROOT=%~dp0"
 set "BOAT=%~1"
 set "ACTION=%~2"
 
-if /I "%BOAT%"=="pixhawk" (set "FIRMWARE=STM32F103") else if /I "%BOAT%"=="stm32" (set "FIRMWARE=STM32F4") else goto :usage
+if /I "%BOAT%"=="stm32" (set "FIRMWARE=STM32F4") else goto :usage
 if "%ACTION%"=="" goto :usage
 
 rem Everything after the first two words goes on untouched.
@@ -83,11 +78,6 @@ if not "%RC%"=="0" goto :fail
 echo [TEST] %FIRMWARE% host tests
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%%FIRMWARE%\Tools\run_host_tests.ps1"
 if errorlevel 1 goto :fail
-if /I "%BOAT%"=="pixhawk" if /I "%REST%"==" sim" (
-    echo [TEST] Rescue scenario in the simulator
-    wsl -d Ubuntu-24.04 --cd "%ROOT%." -- bash sim/tools/rescue_test.sh simulated
-    if errorlevel 1 goto :fail
-)
 echo [TEST] OK
 exit /b 0
 
@@ -101,10 +91,9 @@ if not defined PI_DIR set "PI_DIR=vedc/Rasp_Pi"
 exit /b 0
 
 :usage
-echo Usage: boat ^<pixhawk^|stm32^> ^<build^|flash^|deploy^|run^|test^> [options]
-echo   pixhawk = Raspberry Pi + Pixhawk + STM32F103      stm32 = Raspberry Pi + STM32F407
-echo   boat pixhawk build Release      boat stm32 flash       boat pixhawk deploy
-echo   boat pixhawk run --viewer       boat stm32 test        boat pixhawk test sim
+echo Usage: boat stm32 ^<build^|flash^|deploy^|run^|test^> [options]
+echo   boat stm32 build Release      boat stm32 flash      boat stm32 deploy
+echo   boat stm32 run --viewer       boat stm32 test
 exit /b 2
 
 :fail

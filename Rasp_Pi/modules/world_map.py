@@ -98,7 +98,7 @@ def steering_words(snap: Snapshot, now: float) -> list[tuple[str, tuple[int, int
 
 def draw_world(snap: Snapshot, memory: WorldMemory, decision: dict | None, sector_cm: list[int], max_m: float,
                view: dict | None, fov_deg: float) -> np.ndarray:
-    """decision: RescueMission.describe() plus "goto" (lat, lon) or None; None without rescue logic."""
+    """decision: the mission's status lines plus "goto" (lat, lon) or None; None without mission logic."""
     now = monotonic()
     panel = np.full((WORLD_H, WORLD_W, 3), CARD, np.uint8)
     boat = memory.update(snap, now)

@@ -24,7 +24,7 @@ Không có khám phá đường đi hoặc hop count. Chỉ bật một relay tr
 | `pi4/` | Camera, nhận diện, GPS NMEA, báo cáo và relay, log JSONL |
 | `tests/` | Kiểm thử giao thức và tích hợp với mã C thật của trạm bờ |
 
-Firmware tham chiếu HAL/CMSIS, startup và linker của `../STM32F103`; cần giữ checkout repository đầy đủ khi build. Driver LoRa lấy từ `../STM32F4/Modules/LoRa` và đổi header HAL sang F1. Không dùng driver F103 cũ vì bản đó chỉ phát.
+HAL/CMSIS (`stm32f1/Drivers/`), startup, linker và cấu hình HAL (`stm32f1/base/`) nằm ngay trong thư mục này. Driver LoRa lấy từ `../STM32F4/Modules/LoRa` và đổi header HAL sang F1. Không dùng driver F103 cũ vì bản đó chỉ phát.
 
 ## Đấu dây
 

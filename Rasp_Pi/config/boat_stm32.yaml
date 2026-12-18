@@ -1,6 +1,5 @@
 # The STM32F407 boat (Raspberry Pi + STM32F407), on top of settings.yaml.
-# run.sh stm32 adds this file by itself. Put here what only this boat needs, so the Pixhawk
-# boat's values stay untouched.
+# run.sh stm32 adds this file by itself. The simulator loads it after config/sim*.yaml.
 serial:
   # The STM32F407's UART4 on a USB-to-TTL adapter in socket usb-0:1.2 (the Pi 4 8 GB, 2026-10-18):
   # by socket, not /dev/ttyUSBn, which swaps between boots. tools/port_probe.py names it after re-plugging.

@@ -389,9 +389,8 @@ Triệu chứng khác:
   pull-up SDA/SCL lên 5 V.
 - **Không cấp DS51150 12 V hoặc ESC từ chân của board Discovery.** UBEC hoặc power board
   phải cấp đúng áp và đủ dòng. Tất cả thiết bị tín hiệu cần chung GND.
-- **Pixhawk 4 không được nối PWM điều khiển song song với STM32.** Firmware này giả định
-  STM32 là **nguồn phát PWM duy nhất**. Giữ Pixhawk tách khỏi đường signal, hoặc chuyển
-  toàn bộ quyền điều khiển sang Pixhawk. Không chạy hai autopilot song song.
+- Firmware giả định STM32 là **nguồn phát PWM duy nhất** cho ESC và servo: không nối bộ điều khiển
+  nào khác song song trên đường tín hiệu.
 - **`ACTUATORS_ENABLED` đang là 1** (đã thử chiều motor trên gá). Đặt về 0 thì ESC luôn nhận tín hiệu dừng,
   còn bánh lái vẫn chạy theo lệnh; giá trị ESC lẽ ra được phát nằm trong `actuator_debug`
   để kiểm tra bằng debugger. Chỉ đổi sang 1 sau khi đã xác nhận chiều quay motor và chiều servo

@@ -95,11 +95,9 @@ def sine_metrics(t: list[float], err: list[float], target_rel: list[float], head
 
 # ---- Gazebo ----------------------------------------------------------------------------------------
 def make_world(run: Path) -> Path:
-    """vedc_wide.sdf with only the waves and the buoy, no sensor rendering; the buoy without ArduPilot."""
+    """vedc_wide.sdf with only the waves and the buoy, no sensor rendering."""
     shutil.rmtree(run / "models", ignore_errors=True)
     shutil.copytree(REPO / "sim/models/vedc_buoy", run / "models/vedc_buoy")
-    sdf = run / "models/vedc_buoy/model.sdf"
-    sdf.write_text(re.sub(r'<plugin name="ArduPilotPlugin".*?</plugin>', "", sdf.read_text(), flags=re.S))
     text = (REPO / "sim/worlds/vedc_wide.sdf").read_text()
     text = re.sub(r"<include><name>(marker|victim)_\w+</name>.*?</include>", "", text)
     text = re.sub(r'<plugin filename="gz-sim-sensors-system".*?</plugin>', "", text, flags=re.S)

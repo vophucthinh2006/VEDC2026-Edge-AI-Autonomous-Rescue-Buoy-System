@@ -437,43 +437,6 @@ body[data-mode="mission"] #empty{ display:none; }
   .wp .del{ width:44px; height:44px; }
 }
 
-/* ---- Mission Planner style HUD (Pixhawk boat over MAVLink). Hidden on this dashboard for now. ---- */
-.hud{ margin:12px 0 0; }
-.hud-svg{ display:block; width:100%; height:auto; border:1px solid var(--line-2); border-radius:var(--r-card); background:#0b1822; }
-.hud-sky{ fill:#2f7fb0; }
-.hud-ground{ fill:#7a5a2e; }
-.hud-horizon{ stroke:#fff; stroke-width:2; }
-.hud-ladder{ stroke:rgba(255,255,255,.85); stroke-width:1.5; }
-.hud-ladder-t{ fill:#fff; font:700 9px var(--sans); }
-.hud-arc{ fill:none; stroke:rgba(255,255,255,.8); stroke-width:1.5; }
-.hud-arc-tick{ stroke:rgba(255,255,255,.85); stroke-width:1.5; }
-.hud-roll-ptr{ fill:var(--warn); }
-.hud-boat{ fill:none; stroke:#ef4444; stroke-width:3.5; stroke-linejoin:round; stroke-linecap:round; }
-.hud-boat-dot{ fill:#ef4444; }
-.hud-band{ fill:rgba(7,11,16,.72); }
-.hud-tape-tick{ stroke:rgba(255,255,255,.8); stroke-width:1.2; }
-.hud-tape-t{ fill:var(--text); font:600 10px var(--sans); }
-.hud-tape-t.card{ fill:var(--accent); font-weight:800; }
-.hud-caret{ fill:var(--text); }
-.hud-target{ fill:var(--warn); }
-.hud-target.edge{ fill:none; stroke:var(--warn); stroke-width:1.5; }
-.hud-box{ fill:rgba(7,11,16,.78); stroke:rgba(255,255,255,.35); stroke-width:1; }
-.hud-val{ fill:var(--text); font:700 12px var(--sans); }
-.hud-val.big{ font-size:16px; }
-.hud-cap{ fill:var(--text); font:700 9px var(--sans); }
-.hud-small{ fill:var(--muted); font:600 10px var(--sans); }
-.hud-thr{ fill:var(--accent); }
-.hud-thr.rev{ fill:var(--warn); }
-.hud-armed{ font:900 18px var(--sans); }
-.hud-armed.on{ fill:var(--ok); }
-.hud-armed.off{ fill:var(--bad); }
-.hud-stale{ fill:var(--warn); font:800 13px var(--sans); }
-.hud.is-stale .hud-svg{ filter:saturate(.35); }
-.quick{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; }
-.quick .q{ min-width:0; padding:7px 8px 6px; background:var(--panel-2); border:1px solid var(--line); border-radius:var(--r); text-align:center; }
-.quick .k{ display:block; color:var(--muted); font-size:11px; font-weight:700; }
-.quick b{ display:block; color:var(--accent); font-size:22px; font-weight:800; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.quick small{ display:block; color:var(--dim); font-size:11px; }
 
 /* Buoy health, route ahead and the boat's diagnostics (js/features/health.js) */
 .alert-line{ margin:10px 0 0; padding:9px 12px; border-radius:var(--r); background:var(--bad-bg); color:var(--bad); font-size:13.5px; font-weight:700; }
